@@ -6,7 +6,7 @@ The plan is a table of groups. Each group holds one or more actions (measurement
 own settings, and can be repeated a number of times. Groups are run from top to bottom.
 
 The planner does not measure anything itself. Each action type is one of the existing windows
-(transistor_transfer, transistor_output, current_vs_time, keithley_2600A_ui, ...). There are two kinds
+(transistor_transfer, transistor_output, current_vs_time, wait, keithley_2600A_ui, ...). There are two kinds
 of actions:
     - measurement actions: the planner copies the settings of the table row into the experiment window,
       starts the measurement, waits until it has finished, and moves on to the next action.
@@ -46,6 +46,9 @@ from PyQt6.QtGui import QFont
 # settings : function(window) returning the list of settings, instead of finding them from the widget names.
 # record_in_measurements : the current settings of this window are saved as attributes of the hdf5 group of
 #         every measurement action, named <record_in_measurements>_<setting name>.
+# duration : function(settings) returning the duration in s of an action with these settings ({setting name: value}),
+#            or None if it is not known in advance. Used to estimate the time left, instead of the average time of
+#            the actions of the same type already run.
 keithley_channel_settings = ['V_source_range', 'V_source_limit', 'V_measure_range',
                              'I_source_range', 'I_source_limit', 'I_measure_range', 'nplc']
 keithley_labels = {'V_source_range': 'V source range [V]', 'V_source_limit': 'V source limit [V]',
@@ -105,6 +108,12 @@ settings_hints = {
         'order': ['V_GS', 'V_DS', 't_limit', 'ch_GS', 'ch_DS', 'description'],
         # in the experiment window the default time limit is -1, which runs until stopped manually
         'defaults': {'t_limit': 60.0},
+        },
+    'wait': {
+        'labels': {'wait_time': 'wait time [s]'},
+        'order': ['wait_time', 'description'],
+        # a wait time of -1 waits until the action is skipped: its duration is not known
+        'duration': lambda settings: settings['wait_time'] if settings['wait_time'] >= 0 else None,
         },
     'keithley_2600A_ui': {
         'labels': {'{}_{}'.format(name, ch): '{}: {}'.format(ch.upper(), label)
@@ -1291,8 +1300,10 @@ class experiment_planner(QtWidgets.QWidget):
                 self.step_index + 1, len(self.steps)))
             return
         self.progressBar.setValue(self.step_index + 1)
-        # actions cut short by skip or stop would make the estimate too short
-        if not self.action_was_skipped and not self.stop_requested:
+        # actions cut short by skip or stop would make the estimate too short. Actions of known duration do not
+        # need an average, and would distort the average of all actions, used for action types not yet run
+        if (not self.action_was_skipped and not self.stop_requested
+                and self.get_known_duration(self.steps[self.step_index]) is None):
             action_time = self.action_times.setdefault(self.steps[self.step_index]['action_name'], [0.0, 0])
             action_time[0] += time.monotonic() - self.action_start_time
             action_time[1] += 1
@@ -1307,27 +1318,49 @@ class experiment_planner(QtWidgets.QWidget):
         self.measurement_error = ''.join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
         self.threading_excepthook(args)
 
+    def get_known_duration(self, step):
+        """
+        step : dict
+            step of the plan, see start_plan()
+
+        Returns
+        known_duration : float or None
+            duration in s of the action of step, if known in advance from its settings (see 'duration' in
+            settings_hints, e.g. a wait), otherwise None
+        """
+        experiment = self.experiments[step['action_name']]
+        duration = settings_hints.get(type(experiment).__name__, {}).get('duration')
+        if duration is None:
+            return None
+        return duration(step['row'].get_action()['settings'])
+
     def estimate_remaining_time(self):
         """
-        Estimate the time needed by the actions of the plan not yet finished: each one takes the average time of
-        the actions of its type already run, or, if none of its type has run yet, the average time of all
-        actions run. Rough at the start of a plan, it improves as actions and groups repeat.
+        Estimate the time needed by the actions of the plan not yet finished. Actions whose duration is known
+        from their settings, e.g. a wait, take that time. Any other action takes the average time of the actions
+        of its type already run, or, if none of its type has run yet, the average time of all actions run.
+        Rough at the start of a plan, it improves as actions and groups repeat.
 
         Returns
         remaining : float or None
-            estimated time left in s, None if no action has finished yet
+            estimated time left in s, None if it cannot be estimated until an action of unknown duration has finished
         """
         number_run = sum(number for total, number in self.action_times.values())
-        if number_run == 0:
-            return None
-        average_all = sum(total for total, number in self.action_times.values()) / number_run
+        average_all = None  # average time of all actions run, for the action types not yet run
+        if number_run > 0:
+            average_all = sum(total for total, number in self.action_times.values()) / number_run
         remaining = 0
         for step in self.steps[self.step_index + 1:]:
-            if step['action_name'] in self.action_times:
+            known_duration = self.get_known_duration(step)
+            if known_duration is not None:
+                remaining += known_duration
+            elif step['action_name'] in self.action_times:
                 total, number = self.action_times[step['action_name']]
                 remaining += total / number
-            else:
+            elif average_all is not None:
                 remaining += average_all
+            else:
+                return None
         return remaining
 
     def update_time_label(self):
@@ -1337,7 +1370,7 @@ class experiment_planner(QtWidgets.QWidget):
         if self.plan_is_running and self.step_index + 1 < len(self.steps):
             remaining = self.estimate_remaining_time()
             if remaining is None:
-                text += '  |  ETA after the first action'
+                text += '  |  ETA after the first measurement'
             else:
                 text += '  |  ETA {}, {} left'.format(format_clock_time(time.time() + remaining), format_duration(remaining))
         self.time_label.setText(text)
@@ -1453,6 +1486,7 @@ if __name__ == '__main__' :
     from nanomol.experiments.transistor_transfer import transistor_transfer
     from nanomol.experiments.transistor_output import transistor_output
     from nanomol.experiments.current_vs_time import current_vs_time
+    from nanomol.experiments.wait import wait
 
     datafile = hdf5_datafile(mode='x')
     smu = keithley_2600A('USB0::0x05E6::0x2612::4651966::INSTR')
@@ -1460,10 +1494,11 @@ if __name__ == '__main__' :
 
     experiment_app = QtWidgets.QApplication([])
 
-    # actions available in the planner: measurements, and settings of the smu and of the multiplexer
+    # actions available in the planner: measurements, a wait, and settings of the smu and of the multiplexer
     experiments = {'transfer': transistor_transfer(smu, datafile=datafile),
                    'output': transistor_output(smu, datafile=datafile),
                    'current vs time': current_vs_time(datafile, smu),
+                   'wait': wait(datafile),
                    'keithley settings': keithley_2600A_ui(smu),
                    'multiplexer set active pins': arduino_multiplexer_3_to_12_12_1_ui(multiplexer) }
 
