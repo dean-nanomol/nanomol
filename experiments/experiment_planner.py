@@ -39,6 +39,7 @@ from PyQt6.QtGui import QFont
 
 # Optional hints on how to show the settings of each experiment, by experiment class name.
 # labels : setting name -> label shown in the table. Settings without a label use their name.
+# tooltips : setting name -> tooltip shown in the table. Settings without a tooltip show their label.
 # order : settings shown first, in this order. All other settings follow in the order of the experiment window.
 # hidden : settings not shown in the table. They stay as they are set in the experiment window.
 # defaults : setting name -> value used for a new action. Settings without a default use the value that
@@ -110,7 +111,8 @@ settings_hints = {
         'defaults': {'t_limit': 60.0},
         },
     'wait': {
-        'labels': {'wait_time': 'wait time [s] (-1: until skipped)'},
+        'labels': {'wait_time': 'wait time [s]'},
+        'tooltips': {'wait_time': 'set to -1 to wait until the action is skipped'},
         'order': ['wait_time', 'description'],
         # a wait time of -1 waits until the action is skipped: its duration is not known
         'duration': lambda settings: settings['wait_time'] if settings['wait_time'] >= 0 else None,
@@ -145,6 +147,7 @@ class experiment_setting():
         self.kind = kind
         self.widgets = widgets  # list of widgets in the experiment window. More than one only for 'option'
         self.default = None  # value for new actions, set in get_experiment_settings()
+        self.tooltip = None  # tooltip in the planner table, set in get_experiment_settings()
 
     @classmethod
     def strip_widget_type(cls, widget_name):
@@ -361,6 +364,7 @@ def get_experiment_settings(experiment):
         settings = find_widget_settings(experiment, labels)
     for name, setting in settings.items():
         setting.default = hints.get('defaults', {}).get(name, setting.get_value())
+        setting.tooltip = hints.get('tooltips', {}).get(name, setting.label)
     names = [name for name in hints.get('order', []) if name in settings]
     names += [name for name in settings if name not in names]
     return [settings[name] for name in names if name not in hints.get('hidden', [])]
@@ -575,7 +579,7 @@ class action_row(QtWidgets.QFrame):
             label.setFont(label_font)
             setting_layout.addWidget(label)
             setting_layout.addWidget(editor)
-            setting_widget.setToolTip(setting.label)
+            setting_widget.setToolTip(setting.tooltip)
             self.settings_layout.addWidget(setting_widget)
             self.editors[setting.name] = (setting, editor)
 
