@@ -102,7 +102,7 @@ settings_hints = {
     'current_vs_time': {
         'labels': {'V_GS': 'V_GS [V]',
                    'V_DS': 'V_DS [V]',
-                   't_limit': 'duration [s]',
+                   't_limit': 'duration [s] (-1: until skipped)',
                    'ch_GS': 'GS channel',
                    'ch_DS': 'DS channel'},
         'order': ['V_GS', 'V_DS', 't_limit', 'ch_GS', 'ch_DS', 'description'],
@@ -110,7 +110,7 @@ settings_hints = {
         'defaults': {'t_limit': 60.0},
         },
     'wait': {
-        'labels': {'wait_time': 'wait time [s]'},
+        'labels': {'wait_time': 'wait time [s] (-1: until skipped)'},
         'order': ['wait_time', 'description'],
         # a wait time of -1 waits until the action is skipped: its duration is not known
         'duration': lambda settings: settings['wait_time'] if settings['wait_time'] >= 0 else None,
