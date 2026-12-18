@@ -1,6 +1,6 @@
 /*
 Arduino controller for solenoid actuated shutters.
-Assign a digital pin to each shutter to control corresponding 'enable' pin of L239D.
+Assign a digital pin to each shutter to control corresponding 'enable' pin of L293D.
 All shutters are enabled by default on startup.
 
 Available commands:
