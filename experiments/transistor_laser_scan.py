@@ -28,7 +28,7 @@ class transistor_laser_scan(interactive_ui):
         self.stage_Y = stage_Y
         self.MCLS1 = MCLS1
         self.shutter_controller = shutter_controller
-        self.shutter_pin_635nm = 2
+        self.shutter_number_635nm = 1   # shutter number in the shutter controller
         self.datafile = datafile
         self.transfer = transistor_transfer
         ui_file_path = os.path.join(os.path.dirname(__file__), 'transistor_laser_scan.ui')
@@ -179,19 +179,21 @@ class transistor_laser_scan(interactive_ui):
         self.active_point_group = self.active_scan_group.create_group(point_label)
         self.active_point_group.attrs.create('{}_nominal'.format(self.primary_axis), self.position_primary)
         self.active_point_group.attrs.create('{}_nominal'.format(self.secondary_axis), self.position_secondary)
-        self.shutter_controller.close_shutter(self.shutter_pin_635nm)
+        self.shutter_controller.close_shutter(self.shutter_number_635nm)
         self.laserOFF_group = self.active_point_group.create_group('laser_OFF')
         self.laserOFF_group.attrs.create('laser_ON', 0)
-        self.laserOFF_group.attrs.create('shutter_state', self.shutter_controller.status())
+        self.laserOFF_group.attrs.create('shutter_state',
+                                         int(self.shutter_controller.shutter_is_open(self.shutter_number_635nm)))
         self.transfer.start_measurement(datafile=self.datafile, path=self.laserOFF_group.name)
         self.transfer.measurement_thread.join()
-        self.shutter_controller.open_shutter(self.shutter_pin_635nm)
+        self.shutter_controller.open_shutter(self.shutter_number_635nm)
         self.laserON_group = self.active_point_group.create_group('laser_ON')
         self.laserON_group.attrs.create('laser_ON', 1)
-        self.laserON_group.attrs.create('shutter_state', self.shutter_controller.status())
+        self.laserON_group.attrs.create('shutter_state',
+                                        int(self.shutter_controller.shutter_is_open(self.shutter_number_635nm)))
         self.transfer.start_measurement(datafile=self.datafile, path=self.laserON_group.name)
         self.transfer.measurement_thread.join()
-        self.shutter_controller.close_shutter(self.shutter_pin_635nm)
+        self.shutter_controller.close_shutter(self.shutter_number_635nm)
         self.active_point_group.attrs.create('X_measured', self.stage_X.position())
         self.active_point_group.attrs.create('Y_measured', self.stage_Y.position())
         self.update_progress()

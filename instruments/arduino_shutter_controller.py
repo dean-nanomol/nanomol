@@ -7,48 +7,53 @@ Created on Tue Jul 16 16:25:23 2024
 
 import os
 from PyQt6 import QtWidgets, uic
-from nanomol.instruments.serial_instrument import serial_instrument
+from nanomol.instruments.arduino_instrument import arduino_instrument
 from nanomol.utils.interactive_ui import interactive_ui
 
-class arduino_shutter_controller(serial_instrument):
+class arduino_shutter_controller(arduino_instrument):
     """
-    Class to interact with Arduino solenoid shutter controller.
-    See: nanomol\instruments\arduino\arduino_solenoid_shutter
+    Arduino controller for solenoid shutters, running the sketch
+    nanomol/instruments/arduino/arduino_solenoid_shutter_L293D.
+    
+    Shutters are numbered from 1, in the order of the shutters table in the sketch. Opening or closing a shutter sends
+    one 100 ms pulse through its solenoid, and returns once the pulse has ended. Connecting closes every shutter
+    (*RST, see arduino_instrument).
+    
+    Sketch commands and queries, besides *IDN? and *RST:
+    open N
+        opens shutter N, replies OK
+    close N
+        closes shutter N, replies OK
+    open? N
+        1 (open) or 0 (closed), from the last open or close sent to shutter N
     """
     
-    def __init__(self, port):
-        settings = {'baudrate': 115200,
-                    'timeout': 1 }
-        termination = '\n'
-        super().__init__(port=port, port_settings=settings, termination_character=termination)
-        
-    def enable_shutter(self, shutter_pin):
-        """
-        shutter_pin : int
-            Arduino digital pin connected to the shutter to be opened
-        """
-        self.write('enable,{:d}'.format(shutter_pin))
-        
-    def disable_shutter(self, shutter_pin):
-        """
-        shutter_pin : int
-            Arduino digital pin connected to the shutter to be opened
-        """
-        self.write('disable,{:d}'.format(shutter_pin))
+    models = ('arduino_solenoid_shutter_L293D',)
     
-    def open_shutter(self, shutter_pin):
-        self.write('open,{:d}'.format(shutter_pin))
-    
-    def close_shutter(self, shutter_pin):
-        self.write('close,{:d}'.format(shutter_pin))
-    
-    def status(self):
+    def open_shutter(self, shutter_number):
         """
+        shutter_number : int
+            shutter to open, from 1
+        """
+        self.write('open {:d}'.format(shutter_number))
+    
+    def close_shutter(self, shutter_number):
+        """
+        shutter_number : int
+            shutter to close, from 1
+        """
+        self.write('close {:d}'.format(shutter_number))
+    
+    def shutter_is_open(self, shutter_number):
+        """
+        shutter_number : int
+            shutter to read, from 1
         Returns
-        status : int
-            status (0: closed, 1: open) of each shutter, in ascending Arduino pin number order
+        is_open : bool
+            True if the last open or close sent to the shutter was open. Nothing measures the shutter's real
+            position, which a hand could have moved.
         """
-        return self.query('status?')
+        return self.query('open? {:d}'.format(shutter_number)) == '1'
 
 class arduino_shutter_controller_ui(interactive_ui):
     
@@ -58,22 +63,22 @@ class arduino_shutter_controller_ui(interactive_ui):
         ui_file_path = os.path.join(os.path.dirname(__file__), 'arduino_shutter_controller.ui')
         uic.loadUi(ui_file_path, self)
         self.connect_widgets_by_name()
-        self.shutter_2_open_pushButton.clicked.connect(self.open_shutter)
-        self.shutter_2_close_pushButton.clicked.connect(self.close_shutter)
+        self.shutter_1_open_pushButton.clicked.connect(lambda: self.open_shutter(1))
+        self.shutter_1_close_pushButton.clicked.connect(lambda: self.close_shutter(1))
         self.read_state_pushButton.clicked.connect(self.read_state)
+        self.read_state()
         
-    def open_shutter(self):
-        if self.sender() == self.shutter_2_open_pushButton:
-            shutter_pin = 2
-        self.shutter_controller.open_shutter(shutter_pin)
+    def open_shutter(self, shutter_number):
+        self.shutter_controller.open_shutter(shutter_number)
+        self.read_state()
     
-    def close_shutter(self):
-        if self.sender() == self.shutter_2_close_pushButton:
-            shutter_pin = 2
-        self.shutter_controller.close_shutter(shutter_pin)
+    def close_shutter(self, shutter_number):
+        self.shutter_controller.close_shutter(shutter_number)
+        self.read_state()
         
     def read_state(self):
-        state = self.shutter_controller.status()
+        """ shows whether shutter 1 is open or closed """
+        state = 'open' if self.shutter_controller.shutter_is_open(1) else 'closed'
         self.state_lineEdit.setText(state)
 
 if __name__ == '__main__' :
