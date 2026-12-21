@@ -2,10 +2,11 @@
 arduino_multiplexer_12_12_1
 
 Relay multiplexer with 3 channels and 25 pins. Each channel is a common line, which relays connect to its pins:
-  channel 1: pins 8 to 13 and 20 to 25   (12 pins)
-  channel 2: pins 1 to 6 and 14 to 19    (12 pins)
+  channel 1: pins 1 to 6 and 14 to 19    (12 pins)
+  channel 2: pins 8 to 13 and 20 to 25   (12 pins)
   channel 3: pin 7                       (1 pin)
-The name lists how many pins each channel reaches, in channel order.
+Channel N is the common line labelled COM_MEAS_N on the PCB. The name lists how many pins each channel reaches, in
+channel order.
 
 Pins are the multiplexer's pins, numbered 1 to 25 as on its PCB, not Arduino pins. Each pin has one relay, switched by
 one output of two MCP23017 I/O expanders on I2C. Switching a pin on connects it to its channel. Any number of pins
@@ -105,31 +106,31 @@ struct expander_output {
   byte bit;        // 0 to 7, i.e. GPA0 to GPA7 or GPB0 to GPB7
 };
 const expander_output pins[] = {
-  {expander_1, port_A, 1},   // pin 1, channel 2
-  {expander_1, port_B, 2},   // pin 2, channel 2
-  {expander_1, port_A, 6},   // pin 3, channel 2
-  {expander_1, port_A, 2},   // pin 4, channel 2
-  {expander_1, port_B, 4},   // pin 5, channel 2
-  {expander_1, port_B, 3},   // pin 6, channel 2
+  {expander_1, port_A, 1},   // pin 1, channel 1
+  {expander_1, port_B, 2},   // pin 2, channel 1
+  {expander_1, port_A, 6},   // pin 3, channel 1
+  {expander_1, port_A, 2},   // pin 4, channel 1
+  {expander_1, port_B, 4},   // pin 5, channel 1
+  {expander_1, port_B, 3},   // pin 6, channel 1
   {expander_1, port_B, 1},   // pin 7, channel 3
-  {expander_2, port_B, 3},   // pin 8, channel 1
-  {expander_2, port_B, 2},   // pin 9, channel 1
-  {expander_2, port_A, 6},   // pin 10, channel 1
-  {expander_2, port_A, 0},   // pin 11, channel 1
-  {expander_2, port_B, 1},   // pin 12, channel 1
-  {expander_2, port_A, 5},   // pin 13, channel 1
-  {expander_1, port_A, 4},   // pin 14, channel 2
-  {expander_1, port_A, 7},   // pin 15, channel 2
-  {expander_1, port_A, 0},   // pin 16, channel 2
-  {expander_1, port_A, 3},   // pin 17, channel 2
-  {expander_1, port_A, 5},   // pin 18, channel 2
-  {expander_1, port_B, 0},   // pin 19, channel 2
-  {expander_2, port_A, 3},   // pin 20, channel 1
-  {expander_2, port_A, 7},   // pin 21, channel 1
-  {expander_2, port_A, 2},   // pin 22, channel 1
-  {expander_2, port_A, 4},   // pin 23, channel 1
-  {expander_2, port_B, 0},   // pin 24, channel 1
-  {expander_2, port_A, 1},   // pin 25, channel 1
+  {expander_2, port_B, 3},   // pin 8, channel 2
+  {expander_2, port_B, 2},   // pin 9, channel 2
+  {expander_2, port_A, 6},   // pin 10, channel 2
+  {expander_2, port_A, 0},   // pin 11, channel 2
+  {expander_2, port_B, 1},   // pin 12, channel 2
+  {expander_2, port_A, 5},   // pin 13, channel 2
+  {expander_1, port_A, 4},   // pin 14, channel 1
+  {expander_1, port_A, 7},   // pin 15, channel 1
+  {expander_1, port_A, 0},   // pin 16, channel 1
+  {expander_1, port_A, 3},   // pin 17, channel 1
+  {expander_1, port_A, 5},   // pin 18, channel 1
+  {expander_1, port_B, 0},   // pin 19, channel 1
+  {expander_2, port_A, 3},   // pin 20, channel 2
+  {expander_2, port_A, 7},   // pin 21, channel 2
+  {expander_2, port_A, 2},   // pin 22, channel 2
+  {expander_2, port_A, 4},   // pin 23, channel 2
+  {expander_2, port_B, 0},   // pin 24, channel 2
+  {expander_2, port_A, 1},   // pin 25, channel 2
 };
 const byte number_of_pins = sizeof(pins) / sizeof(pins[0]);
 

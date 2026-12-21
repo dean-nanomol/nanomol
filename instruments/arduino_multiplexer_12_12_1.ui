@@ -33,99 +33,6 @@
        </property>
        <layout class="QVBoxLayout" name="verticalLayout_2">
         <item>
-         <widget class="QCheckBox" name="pin_08_checkBox">
-          <property name="text">
-           <string>pin 8</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_09_checkBox">
-          <property name="text">
-           <string>pin 9</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_10_checkBox">
-          <property name="text">
-           <string>pin 10</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_11_checkBox">
-          <property name="text">
-           <string>pin 11</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_12_checkBox">
-          <property name="text">
-           <string>pin 12</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_13_checkBox">
-          <property name="text">
-           <string>pin 13</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_25_checkBox">
-          <property name="text">
-           <string>pin 25</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_24_checkBox">
-          <property name="text">
-           <string>pin 24</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_23_checkBox">
-          <property name="text">
-           <string>pin 23</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_22_checkBox">
-          <property name="text">
-           <string>pin 22</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_21_checkBox">
-          <property name="text">
-           <string>pin 21</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="pin_20_checkBox">
-          <property name="text">
-           <string>pin 20</string>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
-     </item>
-     <item>
-      <widget class="QGroupBox" name="ch2_groupBox">
-       <property name="title">
-        <string>channel 2</string>
-       </property>
-       <layout class="QVBoxLayout" name="verticalLayout_3">
-        <item>
          <widget class="QCheckBox" name="pin_06_checkBox">
           <property name="text">
            <string>pin 6</string>
@@ -206,6 +113,99 @@
          <widget class="QCheckBox" name="pin_19_checkBox">
           <property name="text">
            <string>pin 19</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="ch2_groupBox">
+       <property name="title">
+        <string>channel 2</string>
+       </property>
+       <layout class="QVBoxLayout" name="verticalLayout_3">
+        <item>
+         <widget class="QCheckBox" name="pin_08_checkBox">
+          <property name="text">
+           <string>pin 8</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_09_checkBox">
+          <property name="text">
+           <string>pin 9</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_10_checkBox">
+          <property name="text">
+           <string>pin 10</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_11_checkBox">
+          <property name="text">
+           <string>pin 11</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_12_checkBox">
+          <property name="text">
+           <string>pin 12</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_13_checkBox">
+          <property name="text">
+           <string>pin 13</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_25_checkBox">
+          <property name="text">
+           <string>pin 25</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_24_checkBox">
+          <property name="text">
+           <string>pin 24</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_23_checkBox">
+          <property name="text">
+           <string>pin 23</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_22_checkBox">
+          <property name="text">
+           <string>pin 22</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_21_checkBox">
+          <property name="text">
+           <string>pin 21</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="pin_20_checkBox">
+          <property name="text">
+           <string>pin 20</string>
           </property>
          </widget>
         </item>

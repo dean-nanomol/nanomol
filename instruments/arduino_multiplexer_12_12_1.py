@@ -17,11 +17,12 @@ class arduino_multiplexer_12_12_1(arduino_instrument):
     nanomol/instruments/arduino/arduino_multiplexer_12_12_1.
 
     Each channel is a common line, which relays connect to its pins:
-        channel 1: pins 8 to 13 and 20 to 25
-        channel 2: pins 1 to 6 and 14 to 19
+        channel 1: pins 1 to 6 and 14 to 19
+        channel 2: pins 8 to 13 and 20 to 25
         channel 3: pin 7
-    Pins are numbered 1 to 25 as on the multiplexer's PCB. Switching a pin on connects it to its channel. Connecting
-    switches every pin off (*RST, see arduino_instrument).
+    Channel N is the common line labelled COM_MEAS_N on the multiplexer's PCB, and pins are numbered 1 to 25 as on
+    the PCB. Switching a pin on connects it to its channel. Connecting switches every pin off (*RST, see
+    arduino_instrument).
 
     Sketch commands and queries, besides *IDN? and *RST:
     on N
