@@ -6,17 +6,36 @@ Created on Fri Jan 19 14:33:02 2024
 """
 
 import os
+import time
 from PyQt6 import QtWidgets, uic
 from nanomol.instruments.serial_instrument import serial_instrument
 from nanomol.utils.interactive_ui import interactive_ui
 
 class tenma_72_2705(serial_instrument):
-    """ Tenma 72-2705 programmable power supply """
+    """
+    Tenma 72-2705 programmable power supply.
     
-    def __init__(self, port):
-        settings = {'baudrate': 9600,
-                    'timeout': 1 }
-        super().__init__(port=port, port_settings=settings)
+    Queries get a reply, commands don't. The power supply ends its reply with \\n only if the query ends with \\n.
+    """
+    
+    port_settings = {'baudrate': 9600,
+                     'timeout': 1,
+                     'write_timeout': 1 }
+    write_termination = '\n'
+    read_termination = '\n'
+    command_reply = None
+    id_query = '*IDN?'
+    id_reply_contains = '72-2705'
+    command_interval = 0.05   # s, the power supply misses a line that comes sooner than this after a command
+    
+    def write(self, command):
+        """
+        Sends a command, then waits command_interval, as the power supply misses a line that comes sooner.
+        command : str
+        """
+        with self.lock:
+            super().write(command)
+            time.sleep(self.command_interval)
         
     @property
     def current(self):
@@ -73,7 +92,7 @@ class tenma_72_2705(serial_instrument):
             bits 1,2,3,4,5,7: not used
             e.g. '00010010': OFF, constant current; '01010011': ON, constant voltage
         """
-        status = self.query('STATUS?').encode()
+        status = self.query('STATUS?')
         status_int = ord(status)
         status_bin = format(status_int, 'b').zfill(8)
         status = status_bin

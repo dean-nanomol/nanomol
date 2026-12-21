@@ -13,14 +13,30 @@ from nanomol.instruments.serial_instrument import serial_instrument
 from nanomol.utils.interactive_ui import interactive_ui
 
 class newport_CONEX_MFA_CC(serial_instrument):
-    """ Class for Newport CONEX MFA-CC closed loop stage-controller positioning system. """
+    """
+    Class for Newport CONEX MFA-CC closed loop stage-controller positioning system.
     
-    def __init__(self, port):
-        settings = {'baudrate': 921600,
-                    'timeout': 1,
-                    'xonxoff': True }
-        termination = '\r\n'
-        super().__init__(port=port, port_settings=settings, termination_character=termination)
+    Every reply starts with the controller address and the command, in upper case, e.g. 1TP12.4999853 for the query
+    1tp. check_reply checks this, and query returns only the value. Commands get no reply: get_error reads the last
+    error.
+    """
+    
+    port_settings = {'baudrate': 921600,
+                     'timeout': 1,
+                     'xonxoff': True,
+                     'write_timeout': 1 }
+    write_termination = '\r\n'
+    read_termination = '\r\n'
+    command_reply = None
+    id_query = '1VE'                  # controller model and firmware version, e.g. CONEX-CC 2.0.1
+    id_reply_contains = 'CONEX-CC'
+    
+    def check_reply(self, line, reply):
+        """ Checks that reply starts with the address and command of line, e.g. 1TP, and returns the rest """
+        echo = line[:3].upper()   # controller address 1 and the two-letter command
+        if not reply.startswith(echo):
+            raise RuntimeError('{} replied "{}" to "{}", which should start with "{}"'.format(self, reply, line, echo))
+        return reply[len(echo):].strip()
         
     def move_relative(self, displacement):
         """
@@ -44,14 +60,10 @@ class newport_CONEX_MFA_CC(serial_instrument):
         time : float
             Time required to move by displacement, in seconds.
         """
-        time_to_parse = self.query('1pt{:.6f}'.format(displacement))
-        time = time_to_parse.split('PT', 1)[1]
-        return float(time)
+        return float(self.query('1pt{:.6f}'.format(displacement)))
     
     def position(self):
-        position_str = self.query('1tp')
-        position = position_str.split('TP', 1)[1]
-        return float(position)
+        return float(self.query('1tp'))
     
     def is_moving(self):
         state = self.state()[-2:]
@@ -86,12 +98,13 @@ class newport_CONEX_MFA_CC(serial_instrument):
     
     def configuration(self):
         """ list all current configuration parameters, see manual """
-        self.reset_input_buffer()
-        self.write('1zt')
-        configuration = []
-        time.sleep(0.1)
-        while self.instrument.in_waiting:
-            configuration.append(self.read())
+        with self.lock:
+            self.instrument.reset_input_buffer()
+            self.send('1zt')
+            configuration = []
+            time.sleep(0.1)
+            while self.instrument.in_waiting:
+                configuration.append(self.read())
         return configuration
     
     def reset(self):

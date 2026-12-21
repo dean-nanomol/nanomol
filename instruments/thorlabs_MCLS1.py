@@ -11,22 +11,32 @@ from nanomol.instruments.serial_instrument import serial_instrument
 from nanomol.utils.interactive_ui import interactive_ui
 
 class thorlabs_MCLS1(serial_instrument):
+    """
+    Thorlabs MCLS1 4-channel fibre-coupled laser source.
     
-    def __init__(self, port):
-        settings = {'baudrate': 115200,
-                    'timeout': 1 }
-        termination = '\r'
-        super().__init__(port=port, port_settings=settings, termination_character=termination)
+    Every line sent gets one response: the echo of the line, then the value for a query, or an error message such as
+    "Command error CMD_NOT_DEFINED", then the prompt "> ". check_reply removes the echo and raises an error on an
+    error message. Out-of-range values for target and current are accepted without an error message: the MCLS1
+    then sets some other value.
+    """
     
-    def query(self, command):
-        """ override serial_instrument.query method """
-        # MCLS1 repeats each command it receives
-        # MCLS1 sends '>' when commands execute without errors, so buffer may not be empty
-        self.reset_input_buffer()
-        if '?' in command:
-            # querying a value so ignore first returned string, contains command repetition
-            super().query(command)
-        return super().query(command)
+    port_settings = {'baudrate': 115200,
+                     'timeout': 1,
+                     'write_timeout': 1 }
+    write_termination = '\r'
+    read_termination = '\r> '   # the prompt, which ends every response
+    command_reply = ''          # a command's response is only its echo, which check_reply removes
+    id_query = 'id?'
+    id_reply_contains = 'MCLS'
+    
+    def check_reply(self, line, reply):
+        """ Checks that reply starts with the echo of line, removes it, and raises an error on an error message """
+        echo, _, value = reply.partition('\r')
+        if echo != line:
+            raise RuntimeError('{} replied {!r} to "{}", which should start with its echo'.format(self, reply, line))
+        if 'CMD_' in value or 'error' in value.lower():
+            raise RuntimeError('{} replied "{}" to "{}"'.format(self, value.strip(), line))
+        return value
     
     @property
     def channel(self):
@@ -34,7 +44,7 @@ class thorlabs_MCLS1(serial_instrument):
     @channel.setter
     def channel(self, channel):
         """ active channel """
-        self.query('channel={}'.format(int(channel)))
+        self.write('channel={}'.format(int(channel)))
         
     @property
     def target_temperature(self):
@@ -45,7 +55,7 @@ class thorlabs_MCLS1(serial_instrument):
         target_temperature : float
             active channel target temperature in °C, 20 <= target_temperature <= 30
         """
-        self.query('target={}'.format(target_temperature))
+        self.write('target={}'.format(target_temperature))
     
     @property
     def current(self):
@@ -56,7 +66,7 @@ class thorlabs_MCLS1(serial_instrument):
         current : float
             active channel current in mA
         """
-        self.query('current={}'.format(current))
+        self.write('current={}'.format(current))
     
     @property
     def temperature(self):
@@ -77,7 +87,7 @@ class thorlabs_MCLS1(serial_instrument):
         enable : int
             0 or 1, disable or enable active laser channel
         """
-        self.query('enable={}'.format(enable))
+        self.write('enable={}'.format(enable))
         
     @property
     def system_enable(self):
@@ -88,12 +98,12 @@ class thorlabs_MCLS1(serial_instrument):
         system_enable : int
             0 or 1, disable or enable laser system
         """
-        self.query('system={}'.format(system_enable))
+        self.write('system={}'.format(system_enable))
         
     @property
     def specs(self):
-        """ active laser channel specifications """
-        return self.query('specs?')
+        """ active laser channel specifications, one per line """
+        return self.query('specs?').replace('\r', '\n')
     
     @property
     def status(self):

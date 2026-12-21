@@ -28,22 +28,36 @@ class optosigma_GSC_01(serial_instrument):
     pulses and keeps track of number of sent pulses. Stages have physical limit sensors and cannot move beyond
     these limits. The class implements "soft limits" set by the user, move commands (EXCEPT jog) check these
     limits are not exceeded before moving.
+    
+    Every line sent gets one reply: OK for an accepted command, the value for a query, or NG if the controller refuses
+    the line. A refused line raises an error (check_reply).
     """
     
+    port_settings = {'baudrate': 9600,
+                     'rtscts': True,
+                     'timeout': 1,
+                     'write_timeout': 1 }
+    write_termination = '\r\n'
+    read_termination = '\r\n'
+    command_reply = 'OK'
+    id_query = '?:V'            # ROM version, e.g. V1.02: the GSC-01 has no model query
+    id_reply_contains = 'V'
+    query_interval = 0.05       # s, between state queries while waiting for a move to end
+    
     def __init__(self, port):
-        settings = {'baudrate': 9600,
-                    'rtscts': True,
-                    'timeout': 1 }
-        termination = '\r\n'
-        super().__init__(port=port, port_settings=settings, termination_character=termination)
+        super().__init__(port)
         self.software_limit_min = -np.inf
         self.software_limit_max = np.inf
-        self.query_interval = 0.05
+    
+    def check_reply(self, line, reply):
+        """ Raises an error if the controller replied NG, e.g. to an unknown command, or to G: with no move set """
+        if reply == 'NG':
+            raise RuntimeError('{} replied "{}" to "{}"'.format(self, reply, line))
+        return reply
     
     def home(self):
         """ Return to home position near negative limit sensor. """
-        command_state = self.query('H:1')
-        return command_state
+        self.write('H:1')
         
     def move_relative(self, pulses):
         """
@@ -52,16 +66,16 @@ class optosigma_GSC_01(serial_instrument):
         """
         if self.software_limit_min <= (self.position + pulses) <= self.software_limit_max:
             if pulses < 0:
-                command_state = self.query('M:1-P{}'.format(int(abs(pulses)) ) )
+                self.write('M:1-P{}'.format(int(abs(pulses)) ) )
             elif pulses > 0:
-                command_state = self.query('M:1+P{}'.format(int(pulses)) )
-            if command_state == 'OK':
-                command_state = self.query('G:')
-            if command_state == 'OK':
-                while self.is_busy():
-                    time.sleep(self.query_interval)
-                if self.limit_sensor_triggered():
-                    raise GSC01_LimitSensorTriggeredError()
+                self.write('M:1+P{}'.format(int(pulses)) )
+            else:
+                return   # 0 pulses: nothing to move
+            self.write('G:')
+            while self.is_busy():
+                time.sleep(self.query_interval)
+            if self.limit_sensor_triggered():
+                raise GSC01_LimitSensorTriggeredError()
         else:
             raise GSC01_SoftLimitExceededError(self.position + pulses, self.software_limit_min, self.software_limit_max)      
     
@@ -72,16 +86,14 @@ class optosigma_GSC_01(serial_instrument):
         """
         if self.software_limit_min <= position <= self.software_limit_max:
             if position < 0:
-                command_state = self.query('A:1-P{}'.format(int(abs(position)) ) )
+                self.write('A:1-P{}'.format(int(abs(position)) ) )
             elif position >= 0:
-                command_state = self.query('A:1+P{}'.format(int(position)) )
-            if command_state == 'OK':
-                command_state = self.query('G:')
-            if command_state == 'OK':
-                while self.is_busy():
-                    time.sleep(self.query_interval)
-                if self.limit_sensor_triggered():
-                    raise GSC01_LimitSensorTriggeredError()
+                self.write('A:1+P{}'.format(int(position)) )
+            self.write('G:')
+            while self.is_busy():
+                time.sleep(self.query_interval)
+            if self.limit_sensor_triggered():
+                raise GSC01_LimitSensorTriggeredError()
         else:
             raise GSC01_SoftLimitExceededError(position, self.software_limit_min, self.software_limit_max)
     
@@ -93,16 +105,14 @@ class optosigma_GSC_01(serial_instrument):
         direction : str
             '+' positive direction, '-' negative direction
         """
-        command_state = self.query('J:1' + direction)
-        if command_state == 'OK':
-            command_state = self.query('G:')
-        return command_state
+        self.write('J:1' + direction)
+        self.write('G:')
     
     def decelerate_stop(self):
-        return self.query('L:1')
+        self.write('L:1')
     
     def stop(self):
-        return self.query('L:E')
+        self.write('L:E')
     
     def move_speed(self, speed_min, speed_max, acceleration):
         """
@@ -115,7 +125,7 @@ class optosigma_GSC_01(serial_instrument):
         acceleration : TYPE
             Acceleration/deceleration time. Factory preset 200ms.
         """
-        return self.query('D:1S{}F{}R{}'.format(int(speed_min), int(speed_max), int(acceleration)) )
+        self.write('D:1S{}F{}R{}'.format(int(speed_min), int(speed_max), int(acceleration)) )
     
     @property
     def jog_speed(self):
@@ -124,7 +134,7 @@ class optosigma_GSC_01(serial_instrument):
     @jog_speed.setter
     def jog_speed(self, speed):
         """ set jog speed in pulses per second, 100-20000pps. Factory preset 500pps. """
-        return self.query('S:J{}'.format(int(speed)) )
+        self.write('S:J{}'.format(int(speed)) )
     
     @property
     def position(self):
@@ -138,8 +148,7 @@ class optosigma_GSC_01(serial_instrument):
         """ set current stage position as origin """
         self.software_limit_min += self.position
         self.software_limit_max += self.position
-        command_state = self.query('R:1')
-        return command_state
+        self.write('R:1')
     
     def state(self):
         """
