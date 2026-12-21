@@ -11,7 +11,7 @@ from PyQt6 import QtWidgets, uic
 from nanomol.instruments.serial_instrument import serial_instrument
 from nanomol.utils.interactive_ui import interactive_ui
 
-class arduino_multiplexer_3_to_12_12_1(serial_instrument):
+class arduino_multiplexer_12_12_1(serial_instrument):
     """
     Instrument class for the Arduino-controlled relay multiplexer.
 
@@ -59,12 +59,12 @@ class arduino_multiplexer_3_to_12_12_1(serial_instrument):
         return self.query('status?')
 
 
-class arduino_multiplexer_3_to_12_12_1_ui(interactive_ui):
+class arduino_multiplexer_12_12_1_ui(interactive_ui):
     def __init__(self, multiplexer):
         super().__init__()
         self.multiplexer = multiplexer
 
-        ui_file_path = os.path.join(os.path.dirname(__file__), 'arduino_multiplexer_3_to_12_12_1.ui')
+        ui_file_path = os.path.join(os.path.dirname(__file__), 'arduino_multiplexer_12_12_1.ui')
         uic.loadUi(ui_file_path, self)
         
         # Store the checkbox objects in their physical pin order.
@@ -132,10 +132,10 @@ class arduino_multiplexer_3_to_12_12_1_ui(interactive_ui):
 
 
 if __name__ == "__main__":
-    multiplexer = arduino_multiplexer_3_to_12_12_1('COM10')
+    multiplexer = arduino_multiplexer_12_12_1('COM10')
 
     app = QtWidgets.QApplication(sys.argv)
-    window = arduino_multiplexer_3_to_12_12_1_ui(multiplexer)
+    window = arduino_multiplexer_12_12_1_ui(multiplexer)
     window.show()
     app.exec()
 

@@ -120,7 +120,7 @@ settings_hints = {
                    for name, label in keithley_labels.items() for ch in 'ab'},
         'order': ['{}_{}'.format(name, ch) for ch in 'ab' for name in keithley_channel_settings],
         },
-    'arduino_multiplexer_3_to_12_12_1_ui': {
+    'arduino_multiplexer_12_12_1_ui': {
         'settings': lambda window: multiplexer_channel_settings(window),
         'record_in_measurements': 'multiplexer',
         },
@@ -304,7 +304,7 @@ def multiplexer_channel_settings(multiplexer_window):
     One setting for each channel of the multiplexer window, i.e. each group box of pin checkboxes,
     to choose which pin of the channel is ON.
 
-    multiplexer_window : arduino_multiplexer_3_to_12_12_1_ui
+    multiplexer_window : arduino_multiplexer_12_12_1_ui
 
     Returns
     settings : list of checkbox_choice_setting
@@ -1480,7 +1480,8 @@ class experiment_planner(QtWidgets.QWidget):
 if __name__ == '__main__' :
 
     from nanomol.instruments.keithley_2600A import keithley_2600A, keithley_2600A_ui
-    from nanomol.instruments.arduino_multiplexer_3_to_12_12_1 import arduino_multiplexer_3_to_12_12_1, arduino_multiplexer_3_to_12_12_1_ui
+    from nanomol.instruments.arduino_multiplexer_12_12_1 import (arduino_multiplexer_12_12_1,
+                                                                 arduino_multiplexer_12_12_1_ui)
     from nanomol.utils.hdf5_datafile import hdf5_datafile
     from nanomol.utils.hdf5_viewer import hdf5_viewer
     from nanomol.experiments.transistor_transfer import transistor_transfer
@@ -1490,7 +1491,7 @@ if __name__ == '__main__' :
 
     datafile = hdf5_datafile(mode='x')
     smu = keithley_2600A('USB0::0x05E6::0x2612::4651966::INSTR')
-    multiplexer = arduino_multiplexer_3_to_12_12_1('COM4')
+    multiplexer = arduino_multiplexer_12_12_1('COM4')
 
     experiment_app = QtWidgets.QApplication([])
 
@@ -1500,7 +1501,7 @@ if __name__ == '__main__' :
                    'current vs time': current_vs_time(datafile, smu),
                    'wait': wait(datafile),
                    'keithley settings': keithley_2600A_ui(smu),
-                   'multiplexer set active pins': arduino_multiplexer_3_to_12_12_1_ui(multiplexer) }
+                   'multiplexer set active pins': arduino_multiplexer_12_12_1_ui(multiplexer) }
 
     # instruments are closed by the shut down button of the planner
     planner = experiment_planner(datafile, experiments, instruments=[smu, multiplexer])

@@ -11,7 +11,7 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>Arduino multiplexer 3 to 12-12-1</string>
+   <string>Arduino multiplexer 12-12-1</string>
   </property>
   <layout class="QVBoxLayout" name="verticalLayout">
    <item>
