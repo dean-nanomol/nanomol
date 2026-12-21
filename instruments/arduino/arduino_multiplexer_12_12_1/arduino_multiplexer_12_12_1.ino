@@ -1,270 +1,455 @@
 /*
-Arduino controller for 25-pin relay multiplexer with 3 inputs and 12 + 12 + 1 outputs.
-Each input connects to specific output pins according to the PCB layout:
-COM_MEAS_1: pins 1 to 6, and 14 to 19
-COM_MEAS_2: pins 8 to 13, and 20 to 25
-COM_MEAS_3: pin 7
+arduino_multiplexer_12_12_1
 
-Available commands:
+Relay multiplexer with 3 channels and 25 pins. Each channel is a common line, which relays connect to its pins:
+  channel 1: pins 8 to 13 and 20 to 25   (12 pins)
+  channel 2: pins 1 to 6 and 14 to 19    (12 pins)
+  channel 3: pin 7                       (1 pin)
+The name lists how many pins each channel reaches, in channel order.
 
-status?
-  returns a string of 25 digits, each 0 or 1, indicating state of each pin 1 ... 25
+Pins are the multiplexer's pins, numbered 1 to 25 as on its PCB, not Arduino pins. Each pin has one relay, switched by
+one output of two MCP23017 I/O expanders on I2C. Switching a pin on connects it to its channel. Any number of pins
+can be on at the same time, even several of one channel: the Python window can limit that to one per channel.
 
-on P
-  P : int
-    pin number
-  turn on (close) relay connected to pin P
+Built from serial_communication_template, which describes the serial protocol in full: 115200 baud, the computer
+ends every line with '\n', and every line gets exactly one reply line, OK for a command, the value for a query, or
+"ERROR: <message>". The Python driver is nanomol/instruments/arduino_multiplexer_12_12_1.py.
 
-off P
-  P : int
-    pin number
-  turn off (open) relay connected to pin P
-
+Commands and queries
+*IDN?
+  reply: eMolMat, arduino_multiplexer_12_12_1, <serial number>, <firmware version>
+    serial number : as written by set_board_serial.ino, or unset, invalid or none (see the template)
+*RST
+  puts the instrument in its initial state, the same as after power-up: expanders reset, every pin off
+  reply: OK
+on N
+  N : int, pin number, 1 to 25
+  switches pin N on, connecting it to its channel
+  reply: OK
+off N
+  N : int, pin number, 1 to 25
+  switches pin N off
+  reply: OK
 off all
-  turn off all pins
-  
+  switches every pin off
+  reply: OK
+status?
+  reply: 25 digits, the state of pins 1 to 25 in order, 1 (on) or 0 (off), read back from the expanders.
+    For example 0000000100000000000000000 when only pin 8 is on.
+
+Error replies, to any line: "ERROR: <message>", where <message> is one of
+  unknown command, unknown query, unexpected argument, missing argument, invalid argument, argument out of range,
+  command too long, expander not responding
 */
 
 #include <Wire.h>
-#include <string.h>
+#include <ctype.h>
 #include <stdlib.h>
+#include <string.h>
 
-#define MCP1 0x20 // expander 1: A0 A1 A2 -> GND 
-#define MCP2 0x21 // expander 2: A0 -> 5V , A1 A2 -> GND
-#define MCP_CONTROL_PIN 2
 
-#define IODIRA 0x00 // Input/Output for GPIOA
-#define IODIRB 0x01 // Input/Output for GPIOB
-#define GPIOA 0x12 // value on the port A high or low
-#define GPIOB 0x13 // value on the port B high or low
-#define OLATA 0x14 // output latch register for port A
-#define OLATB 0x15 // output latch register for port B
+// ---------------------------------------------------------------------------------------------------------------
+// Identification, reported by *IDN?. No field may contain a comma.
+// ---------------------------------------------------------------------------------------------------------------
+const char instrument_maker[] = "eMolMat";
+const char instrument_model[] = "arduino_multiplexer_12_12_1";
+const char firmware_version[] = "1.0";   // major.minor, see the template for when to raise each
 
-// Each relay on the multiplexer PCB is controlled by a pin on one of the port expanders.
-// Each expander has two ports, A and B, with 8 pins each.
-// Each pin is identified by its device address (expander 1 or 2), its port on that expander (GPIOA or GPIOB),
-// and its bit number on that port (0 to 7).
-// The state of each port is read/written as a byte (8 bits), where each bit is 0 or 1 if the pin is set LOW or HIGH.
+// ---------------------------------------------------------------------------------------------------------------
+// Serial communication
+// ---------------------------------------------------------------------------------------------------------------
+const long baud_rate = 115200;
+const byte max_line_length = 64;   // longest accepted line, without its line ending
 
-// Define arrays to map each pin index (= pin number -1) to its corresponding expander address, port, and bit number.
-byte index_map[] = {    // for positional index reference only, not used
-  0,     1,     2,     3,     4,     5,     6,     7,     8,     9,     10,    11,    12,
-  13,    14,    15,    16,    17,    18,    19,    20,    21,    22,    23,    24
+// ---------------------------------------------------------------------------------------------------------------
+// Board-specific: serial number storage
+// Boards with EEPROM keep the serial number at addresses 0 to 15, where it survives uploads of other sketches.
+// Boards without EEPROM report "none". To support another board family, add its architecture here if it has an
+// EEPROM library with EEPROM.read().
+// ---------------------------------------------------------------------------------------------------------------
+#if defined(ARDUINO_ARCH_AVR) || defined(ARDUINO_ARCH_MEGAAVR) || defined(ARDUINO_ARCH_RENESAS)
+#include <EEPROM.h>
+#define BOARD_HAS_EEPROM
+#endif
+
+const int serial_number_address = 0;
+const byte serial_number_size = 16;   // up to 15 characters and a terminating null character
+
+// ---------------------------------------------------------------------------------------------------------------
+// Expanders
+// Two MCP23017 I/O expanders, each with two 8-bit ports, A and B. The I2C address of each is set by its pins
+// A2 A1 A0, each wired to GND (0) or 5V (1): address = 0x20 + A0 + 2*A1 + 4*A2.
+// One Arduino pin is wired to the RESET input of both.
+// ---------------------------------------------------------------------------------------------------------------
+const byte expander_1 = 0x20;   // A2 A1 A0 to GND
+const byte expander_2 = 0x21;   // A0 to 5V, A1 A2 to GND
+const byte expanders[] = {expander_1, expander_2};
+const byte number_of_expanders = sizeof(expanders) / sizeof(expanders[0]);
+const byte expander_reset_pin = 2;                  // low resets both expanders
+const unsigned long expander_reset_duration = 10;   // ms: reset held this long, then as long again to start up
+
+// MCP23017 registers, in its power-up register addressing (IOCON.BANK = 0), where each port B register follows the
+// same register of port A. A port number added to a port A register gives that port's register.
+const byte IODIRA = 0x00;   // directions of the port A pins: bit 1 = input, 0 = output
+const byte OLATA = 0x14;    // output latches of port A: bit 1 = output high, 0 = low
+const byte port_A = 0;
+const byte port_B = 1;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pins
+// One row per pin, numbered from 1 in this order: the expander output that switches its relay. High = pin on.
+// ---------------------------------------------------------------------------------------------------------------
+struct expander_output {
+  byte expander;   // I2C address
+  byte port;       // port_A or port_B
+  byte bit;        // 0 to 7, i.e. GPA0 to GPA7 or GPB0 to GPB7
 };
-byte address_map[] = {
-  MCP1,  MCP1,  MCP1,  MCP1,  MCP1,  MCP1,  MCP1,  MCP2,  MCP2,  MCP2,  MCP2,  MCP2,  MCP2,
-  MCP1,  MCP1,  MCP1,  MCP1,  MCP1,  MCP1,  MCP2,  MCP2,  MCP2,  MCP2,  MCP2,  MCP2
+const expander_output pins[] = {
+  {expander_1, port_A, 1},   // pin 1, channel 2
+  {expander_1, port_B, 2},   // pin 2, channel 2
+  {expander_1, port_A, 6},   // pin 3, channel 2
+  {expander_1, port_A, 2},   // pin 4, channel 2
+  {expander_1, port_B, 4},   // pin 5, channel 2
+  {expander_1, port_B, 3},   // pin 6, channel 2
+  {expander_1, port_B, 1},   // pin 7, channel 3
+  {expander_2, port_B, 3},   // pin 8, channel 1
+  {expander_2, port_B, 2},   // pin 9, channel 1
+  {expander_2, port_A, 6},   // pin 10, channel 1
+  {expander_2, port_A, 0},   // pin 11, channel 1
+  {expander_2, port_B, 1},   // pin 12, channel 1
+  {expander_2, port_A, 5},   // pin 13, channel 1
+  {expander_1, port_A, 4},   // pin 14, channel 2
+  {expander_1, port_A, 7},   // pin 15, channel 2
+  {expander_1, port_A, 0},   // pin 16, channel 2
+  {expander_1, port_A, 3},   // pin 17, channel 2
+  {expander_1, port_A, 5},   // pin 18, channel 2
+  {expander_1, port_B, 0},   // pin 19, channel 2
+  {expander_2, port_A, 3},   // pin 20, channel 1
+  {expander_2, port_A, 7},   // pin 21, channel 1
+  {expander_2, port_A, 2},   // pin 22, channel 1
+  {expander_2, port_A, 4},   // pin 23, channel 1
+  {expander_2, port_B, 0},   // pin 24, channel 1
+  {expander_2, port_A, 1},   // pin 25, channel 1
 };
-byte port_map[] = {
-  GPIOA, GPIOB, GPIOA, GPIOA, GPIOB, GPIOB, GPIOB, GPIOB, GPIOB, GPIOA, GPIOA, GPIOB, GPIOA,
-  GPIOA, GPIOA, GPIOA, GPIOA, GPIOA, GPIOB, GPIOA, GPIOA, GPIOA, GPIOA, GPIOB, GPIOA
-};
-byte bitNumber_map[] = {
-  1,     2,     6,     2,     4,     3,     1,     3,     2,     6,     0,     1,     5,
-  4,     7,     0,     3,     5,     0,     3,     7,     2,     4,     0,     1
-};
+const byte number_of_pins = sizeof(pins) / sizeof(pins[0]);
 
-byte index; // to store pin index when writing/reading pin state
-byte regState; // to store the register state of a selected port
 
-// variables for serial communication
-bool new_command_is_ready = false;
-bool new_query_command_is_ready = false;
-const byte max_command_length = 40;
-char input_character;
-char end_marker = '\n';
-char input_command[max_command_length];
-
-void writeRegister(byte deviceAddress, byte port, byte value){
-  // deviceAddress: which expander, port: which register, value: output state
-  Wire.beginTransmission(deviceAddress);
-  Wire.write(port);
-  Wire.write(value);
-  Wire.endTransmission();
-}
-
-byte readRegister(byte deviceAddress, byte port){
-  // deviceAddress: which expander, port: which register
-    Wire.beginTransmission(deviceAddress);
-    Wire.write(port);
-    Wire.endTransmission(false);
-    Wire.requestFrom((byte)deviceAddress, (size_t)1);
-    if (Wire.available()) {
-        return Wire.read();
-    }
-    return 0;
-}
-
-void offAll(){
-  // turn all ports off
-  writeRegister(MCP1, GPIOA, 0x00);
-  writeRegister(MCP1, GPIOB, 0x00);
-  writeRegister(MCP2, GPIOA, 0x00);
-  writeRegister(MCP2, GPIOB, 0x00);
-}
-
-void setPinState(byte pinNumber, bool state){ // state: true = ON, false = OFF
-  if(pinNumber < 1 || pinNumber > 25){
-    Serial.println("Invalid pin number");
-    return;
-  }
-  index = pinNumber - 1; // pins start at 1, but bits start at 0
-  regState = readRegister(address_map[index], port_map[index]);
-  if(state){ // true = ON
-    regState |= (1 << bitNumber_map[index]); // Set the selected bit to 1 without changing the other relay states
-  }
-  else{
-    regState &= ~(1 << bitNumber_map[index]); // Set the selected bit to 0 without changing the other relay states
-  }
-  writeRegister(address_map[index], port_map[index], regState);
-}
-
-bool getPinState(byte pinNumber){
-  index = pinNumber - 1;
-  regState = readRegister(address_map[index], port_map[index]);
-  return bitRead(regState, bitNumber_map[index]);
-}
-
-void setup(){
-  Serial.begin(115200);
-
-  pinMode(MCP_CONTROL_PIN, OUTPUT);
-  digitalWrite(MCP_CONTROL_PIN, LOW);
-  delay(10);
-  digitalWrite(MCP_CONTROL_PIN, HIGH);
-  delay(10);
-
+void setup() {
   Wire.begin();
-  delay(50);
-
-  // all outputs LOW
-  writeRegister(MCP1, OLATA, 0x00);
-  writeRegister(MCP1, OLATB, 0x00);
-  writeRegister(MCP2, OLATA, 0x00);
-  writeRegister(MCP2, OLATB, 0x00);
-
-  // all ports are outputs
-  writeRegister(MCP1, IODIRA, 0x00);
-  writeRegister(MCP1, IODIRB, 0x00);
-  writeRegister(MCP2, IODIRA, 0x00);
-  writeRegister(MCP2, IODIRB, 0x00);
-
-  offAll();
+  initialise_instrument();   // safe state first, before the computer can send anything
+  Serial.begin(baud_rate);
 }
 
-void loop(){
-  read_command();
-  reply_to_query();
-
-  if(new_command_is_ready){
-    if(strcmp(input_command, "off all") == 0){
-      offAll();
-    }
-    else if(strncmp(input_command, "on ", 3) == 0){
-      int pinNumber = atoi(input_command + 3);
-      setPinState(pinNumber, true);
-    }
-    else if(strncmp(input_command, "off ", 4) == 0){
-      int pinNumber = atoi(input_command + 4);
-      setPinState(pinNumber, false);
-    }
-    new_command_is_ready = false;
+void loop() {
+  if (read_line()) {
+    handle_line();
   }
 }
 
-void read_command(){
-  // build up command string until reaching end_marker character
-  static byte i = 0;
+// The instrument's initial state. Called at power-up by setup(), and by *RST.
+// A reboot and *RST must give the same state, so set every output and every state variable here: a variable left
+// out would keep its value through *RST, though not through a reboot.
+void initialise_instrument() {
+  // a reset puts every expander register in its power-up state: all pins inputs, all latches low
+  pinMode(expander_reset_pin, OUTPUT);
+  digitalWrite(expander_reset_pin, LOW);
+  delay(expander_reset_duration);
+  digitalWrite(expander_reset_pin, HIGH);
+  delay(expander_reset_duration);
 
-  // read serial input
-  while(Serial.available() > 0 && new_command_is_ready == false){
-    // read the incoming string
-    input_character = Serial.read();
-    if(input_character != end_marker){
-      if(i < max_command_length - 1){
-        input_command[i] = input_character;
-        i++;
-      }
+  // latches low before the expander pins become outputs, so that no relay switches on, even briefly
+  switch_all_pins_off();
+  for (byte index = 0; index < number_of_expanders; index++) {
+    write_register(expanders[index], IODIRA + port_A, 0x00);
+    write_register(expanders[index], IODIRA + port_B, 0x00);
+  }
+}
+
+// Commands change the instrument's state. A command sends nothing itself: handle_line() replies OK when it returns.
+// If it fails, it calls set_error() and changes nothing, and handle_line() replies with the error instead.
+void handle_command(const char *keyword, char *arguments) {
+  byte pin_index;
+
+  if (strcmp(keyword, "*RST") == 0) {
+    if (check_no_arguments(arguments)) {
+      initialise_instrument();
     }
-    else{
-      // end_marker received, terminate command string with null character
-      input_command[i] = char(0);
-      i = 0;
+  }
+  else if (strcmp(keyword, "on") == 0) {
+    if (parse_pin_number(arguments, pin_index)) {
+      switch_pin(pin_index, true);
+    }
+  }
+  else if (strcmp(keyword, "off") == 0) {
+    if (strcmp(arguments, "all") == 0) {
+      switch_all_pins_off();
+    }
+    else if (parse_pin_number(arguments, pin_index)) {
+      switch_pin(pin_index, false);
+    }
+  }
+  else {
+    set_error("unknown command");
+  }
+}
 
-      // identify command type
-      if(strcmp(input_command, "status?") == 0){
-        new_query_command_is_ready = true;
+// Queries read the instrument's state. A query sends its value as one line with Serial.println().
+// If it fails, it calls set_error() and sends nothing, and handle_line() replies with the error instead.
+void handle_query(const char *keyword, char *arguments) {
+  if (strcmp(keyword, "*IDN?") == 0) {
+    if (check_no_arguments(arguments)) {
+      reply_identification();
+    }
+  }
+  else if (strcmp(keyword, "status?") == 0) {
+    if (check_no_arguments(arguments)) {
+      reply_pin_states();
+    }
+  }
+  else {
+    set_error("unknown query");
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Multiplexer functions, called from initialise_instrument(), handle_command() and handle_query().
+// ---------------------------------------------------------------------------------------------------------------
+
+// Reads a pin number, 1 to number_of_pins, into pin_index, which counts from 0 for the pins table.
+// Returns false, and sets an error, if it isn't one.
+bool parse_pin_number(const char *text, byte &pin_index) {
+  long pin_number;
+  if (!parse_integer(text, 1, number_of_pins, pin_number)) {
+    return false;
+  }
+  pin_index = pin_number - 1;
+  return true;
+}
+
+// Switches one pin on or off, leaving the others as they are: reads the latches of its port, changes its bit, and
+// writes them back.
+void switch_pin(byte pin_index, bool on) {
+  const expander_output &output = pins[pin_index];
+  byte latches;
+  if (read_register(output.expander, OLATA + output.port, latches)) {
+    bitWrite(latches, output.bit, on ? 1 : 0);
+    write_register(output.expander, OLATA + output.port, latches);
+  }
+}
+
+// Sets every latch low, which switches every pin off. Carries on to the other ports if one expander fails.
+void switch_all_pins_off() {
+  for (byte index = 0; index < number_of_expanders; index++) {
+    write_register(expanders[index], OLATA + port_A, 0x00);
+    write_register(expanders[index], OLATA + port_B, 0x00);
+  }
+}
+
+// Sends the state of every pin, from pin 1, as one line of digits: 1 (on) or 0 (off), read back from the latches.
+// Reads every pin before sending anything, so that a failed read sends nothing but the error.
+void reply_pin_states() {
+  char states[number_of_pins + 1];   // +1 for the terminating null character
+  for (byte index = 0; index < number_of_pins; index++) {
+    byte latches;
+    if (!read_register(pins[index].expander, OLATA + pins[index].port, latches)) {
+      return;
+    }
+    states[index] = bitRead(latches, pins[index].bit) ? '1' : '0';
+  }
+  states[number_of_pins] = '\0';
+  Serial.println(states);
+}
+
+// Writes value to one register of an expander. Returns false, and sets an error, if the expander doesn't
+// acknowledge, e.g. if the relay board has no power.
+bool write_register(byte expander, byte register_address, byte value) {
+  Wire.beginTransmission(expander);
+  Wire.write(register_address);
+  Wire.write(value);
+  if (Wire.endTransmission() != 0) {
+    set_error("expander not responding");
+    return false;
+  }
+  return true;
+}
+
+// Reads one register of an expander into value. Returns false, and sets an error, if the expander doesn't reply.
+bool read_register(byte expander, byte register_address, byte &value) {
+  Wire.beginTransmission(expander);
+  Wire.write(register_address);
+  // false: no stop, so the read follows as a repeated start. (size_t)1: the byte count type that every core's Wire
+  // library accepts without an ambiguous overload.
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(expander, (size_t)1) != 1) {
+    set_error("expander not responding");
+    return false;
+  }
+  value = Wire.read();
+  return true;
+}
+
+
+// ===============================================================================================================
+// Protocol code, the same in every instrument. No changes needed below this line.
+// ===============================================================================================================
+
+char line[max_line_length + 1];   // the line being received, +1 for the terminating null character
+bool line_too_long = false;       // the line was longer than max_line_length, so line holds only its beginning
+const char *line_error = NULL;    // why the line being handled failed, or NULL if it hasn't
+
+// Collects incoming characters into line. Returns true when a complete, non-empty line has arrived.
+bool read_line() {
+  static byte line_length = 0;
+
+  while (Serial.available() > 0) {
+    char character = Serial.read();
+    if (character == '\r') {
+      // ignored, so that lines ending in "\r\n" work too
+    }
+    else if (character != '\n') {
+      if (line_length < max_line_length) {
+        line[line_length] = character;
+        line_length++;
       }
       else {
-        new_command_is_ready = true;
+        line_too_long = true;   // keep reading to the end of the line, discarding the rest
       }
     }
+    else if (line_length > 0) {
+      line[line_length] = '\0';
+      line_length = 0;
+      return true;
+    }
+    // else: an empty line, ignored
+  }
+  return false;
+}
+
+// Handles one complete line and sends its one reply: the query's value, OK for a command, or "ERROR: <message>".
+void handle_line() {
+  line_error = NULL;
+  bool is_query = false;
+
+  if (line_too_long) {
+    line_too_long = false;
+    set_error("command too long");
+  }
+  else {
+    char *keyword = line;
+    char *arguments = split_at_first_space(keyword);   // keyword now ends at the first space
+    size_t keyword_length = strlen(keyword);
+    is_query = keyword_length > 0 && keyword[keyword_length - 1] == '?';
+    if (is_query) {
+      handle_query(keyword, arguments);
+    }
+    else {
+      handle_command(keyword, arguments);
+    }
+  }
+
+  if (line_error != NULL) {
+    Serial.print("ERROR: ");
+    Serial.println(line_error);
+  }
+  else if (!is_query) {
+    Serial.println("OK");
   }
 }
 
-void reply_to_query(){
-  if(new_query_command_is_ready){
-    if(strcmp(input_command, "status?") == 0){
-      for(byte pinNumber = 1; pinNumber <= 25; pinNumber++){
-        Serial.print(getPinState(pinNumber));
-      }
-      Serial.println();
-    }
-    new_query_command_is_ready = false;
-  }
+// Marks the line being handled as failed. handle_line() then replies "ERROR: <message>".
+void set_error(const char *message) {
+  line_error = message;
 }
 
-/*
-Only 25 outputs are used and divided between 2 expanders:
-- MCP1 address 0x20 gives pins 1 to 7 and 14 to 19
-- MCP2 address 0x21 gives pins 8 to 13 and 20 to 25
+// ---------------------------------------------------------------------------------------------------------------
+// Arguments
+// ---------------------------------------------------------------------------------------------------------------
 
-Mapping:
-pin 1 -> index 0 -> MCP1 GPA1
-pin 2 -> index 1 -> MCP1 GPB2
-pin 3 -> index 2 -> MCP1 GPA6
-pin 4 -> index 3 -> MCP1 GPA2
-pin 5 -> index 4 -> MCP1 GPB4
-pin 6 -> index 5 -> MCP1 GPB3
-pin 7 -> index 6 -> MCP1 GPB1
-pin 8 -> index 7 -> MCP2 GPB3
-pin 9 -> index 8 -> MCP2 GPB2
-pin 10 -> index 9 -> MCP2 GPA6
-pin 11 -> index 10 -> MCP2 GPA0
-pin 12 -> index 11 -> MCP2 GPB1
-pin 13 -> index 12 -> MCP2 GPA5
-pin 14 -> index 13 -> MCP1 GPA4
-pin 15 -> index 14 -> MCP1 GPA7
-pin 16 -> index 15 -> MCP1 GPA0
-pin 17 -> index 16 -> MCP1 GPA3
-pin 18 -> index 17 -> MCP1 GPA5
-pin 19 -> index 18 -> MCP1 GPB0
-pin 20 -> index 19 -> MCP2 GPA3
-pin 21 -> index 20 -> MCP2 GPA7
-pin 22 -> index 21 -> MCP2 GPA2
-pin 23 -> index 22 -> MCP2 GPA4
-pin 24 -> index 23 -> MCP2 GPB0
-pin 25 -> index 24 -> MCP2 GPA1
+// Ends text at its first space and returns what follows the space, or an empty string if there is no space.
+// Splits a line into its keyword and arguments, and splits several arguments from each other.
+char *split_at_first_space(char *text) {
+  char *space = strchr(text, ' ');
+  if (space == NULL) {
+    return text + strlen(text);
+  }
+  *space = '\0';
+  return space + 1;
+}
 
-The address of each expander is chosen with pins A0, A1, A2:
+// For commands and queries without arguments. Returns false, and sets an error, if any were given.
+bool check_no_arguments(const char *arguments) {
+  if (arguments[0] != '\0') {
+    set_error("unexpected argument");
+    return false;
+  }
+  return true;
+}
 
-A2 A1 A0 = 0 0 0 -> address 0x20
-A2 A1 A0 = 0 0 1 -> address 0x21
-A2 A1 A0 = 0 1 0 -> address 0x22
-A2 A1 A0 = 0 1 1 -> address 0x23
-A2 A1 A0 = 1 0 0 -> address 0x24
-A2 A1 A0 = 1 0 1 -> address 0x25
-A2 A1 A0 = 1 1 0 -> address 0x26
-A2 A1 A0 = 1 1 1 -> address 0x27
+// Reads text as a whole decimal integer from minimum to maximum, into value.
+// Returns false, and sets an error, if it isn't one; the command then does nothing.
+bool parse_integer(const char *text, long minimum, long maximum, long &value) {
+  if (text[0] == '\0') {
+    set_error("missing argument");
+    return false;
+  }
+  // only digits, with an optional minus sign: strtol on its own would also accept leading spaces and a plus sign
+  const char *first_digit = (text[0] == '-') ? text + 1 : text;
+  char *end_of_number;
+  long number = strtol(text, &end_of_number, 10);
+  if (!isdigit((unsigned char)*first_digit) || *end_of_number != '\0') {
+    set_error("invalid argument");
+    return false;
+  }
+  if (number < minimum || number > maximum) {
+    set_error("argument out of range");
+    return false;
+  }
+  value = number;
+  return true;
+}
 
-To find the address:
-GND = 0 and 5V = 1
+// ---------------------------------------------------------------------------------------------------------------
+// Identification
+// ---------------------------------------------------------------------------------------------------------------
+void reply_identification() {
+  char serial_number[serial_number_size];
+  read_serial_number(serial_number);
+  Serial.print(instrument_maker);
+  Serial.print(", ");
+  Serial.print(instrument_model);
+  Serial.print(", ");
+  Serial.print(serial_number);
+  Serial.print(", ");
+  Serial.println(firmware_version);
+}
 
-address = 0x20 + A0 + 2*A1 + 4*A2
+// Reads the serial number written by set_board_serial.ino: 1 to 15 allowed characters and a null character.
+// Gives "unset" if it was never written (erased EEPROM reads 0xFF), and "invalid" for anything else, so *IDN? never
+// sends stray characters or a comma.
+void read_serial_number(char *serial_number) {
+#if defined(BOARD_HAS_EEPROM)
+  byte first_byte = EEPROM.read(serial_number_address);
+  if (first_byte == 0xFF || first_byte == 0) {
+    strcpy(serial_number, "unset");
+    return;
+  }
+  for (byte i = 0; i < serial_number_size; i++) {
+    byte character = EEPROM.read(serial_number_address + i);
+    serial_number[i] = character;
+    if (character == 0) {
+      return;   // complete, and every character before it was allowed
+    }
+    if (!is_serial_number_character(character)) {
+      break;
+    }
+  }
+  strcpy(serial_number, "invalid");   // a character that isn't allowed, or no null character within 16 bytes
+#else
+  strcpy(serial_number, "none");
+#endif
+}
 
-Example:
-For 0x25:
-0x25 = 0x20 + 5
-5 = 4 + 1
-So A2 and A0 are connected to 5V, and A1 is connected to GND.
-*/
+// Letters, digits, '-' and '_'. set_board_serial.ino may accept fewer.
+bool is_serial_number_character(byte character) {
+  return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z')
+         || (character >= '0' && character <= '9') || character == '-' || character == '_';
+}

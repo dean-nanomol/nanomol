@@ -8,25 +8,34 @@ Created on Fri Oct  9 16:12:12 2026
 import os
 import sys
 from PyQt6 import QtWidgets, uic
-from nanomol.instruments.serial_instrument import serial_instrument
+from nanomol.instruments.arduino_instrument import arduino_instrument
 from nanomol.utils.interactive_ui import interactive_ui
 
-class arduino_multiplexer_12_12_1(serial_instrument):
+class arduino_multiplexer_12_12_1(arduino_instrument):
     """
-    Instrument class for the Arduino-controlled relay multiplexer.
+    Arduino relay multiplexer with 3 channels and 25 pins, running the sketch
+    nanomol/instruments/arduino/arduino_multiplexer_12_12_1.
 
-    It translates Python method calls into Arduino serial commands:
-    - on <pin_number>
-    - off <pin_number>
-    - off all
-    - status
+    Each channel is a common line, which relays connect to its pins:
+        channel 1: pins 8 to 13 and 20 to 25
+        channel 2: pins 1 to 6 and 14 to 19
+        channel 3: pin 7
+    Pins are numbered 1 to 25 as on the multiplexer's PCB. Switching a pin on connects it to its channel. Connecting
+    switches every pin off (*RST, see arduino_instrument).
+
+    Sketch commands and queries, besides *IDN? and *RST:
+    on N
+        switches pin N on, replies OK
+    off N
+        switches pin N off, replies OK
+    off all
+        switches every pin off, replies OK
+    status?
+        25 digits, the state of pins 1 to 25 in order, 1 (on) or 0 (off)
     """
 
-    def __init__(self, port):
-        settings = {'baudrate': 115200,
-                    'timeout': 1 }
-        termination = '\n'
-        super().__init__(port=port, port_settings=settings, termination_character=termination)
+    models = ('arduino_multiplexer_12_12_1',)
+    number_of_pins = 25
 
     def set_pin_state(self, pin_number, state):
         """
@@ -51,7 +60,7 @@ class arduino_multiplexer_12_12_1(serial_instrument):
         """
         Returns
         status : string
-            status (0: OFF, 1: ON) of each pin, as a string of 25 digits.
+            status (0: OFF, 1: ON) of each pin, as a string of 25 digits, read back from the board.
 
         Example: if only pins 1 and 4 are ON, returns:
         10010...0
@@ -69,9 +78,9 @@ class arduino_multiplexer_12_12_1_ui(interactive_ui):
         
         # Store the checkbox objects in their physical pin order.
         # Index 0 is pin 1, index 1 is pin 2, ...
-        # Connect all checkboxes to pin_state_changed. Checkbox names defined in Qt Designer.
+        # Connect all checkboxes to update_pin_state. Checkbox names defined in Qt Designer.
         self.pin_checkboxes = []
-        for pin_number in range(1, 26):
+        for pin_number in range(1, multiplexer.number_of_pins + 1):
             checkbox_name = f'pin_{pin_number:02d}_checkBox'
             checkbox = self.findChild(QtWidgets.QCheckBox, checkbox_name)
             self.pin_checkboxes.append(checkbox)
@@ -79,6 +88,7 @@ class arduino_multiplexer_12_12_1_ui(interactive_ui):
 
         self.off_all_pushButton.clicked.connect(self.off_all)
         self.read_state_pushButton.clicked.connect(self.read_state)
+        self.read_state()
 
     def update_pin_state(self, checked):
         """
@@ -95,6 +105,7 @@ class arduino_multiplexer_12_12_1_ui(interactive_ui):
             if self.exclusive_mode_checkBox.isChecked():
                 self.off_group(checkbox)
         self.multiplexer.set_pin_state(pin_number, state)
+        self.read_state()
 
     def off_all(self):
         """
@@ -107,6 +118,7 @@ class arduino_multiplexer_12_12_1_ui(interactive_ui):
             checkbox.blockSignals(True)
             checkbox.setChecked(False)
             checkbox.blockSignals(False)
+        self.read_state()
             
     def off_group(self, checked_checkbox):
         """

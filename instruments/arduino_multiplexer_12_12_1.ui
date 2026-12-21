@@ -256,7 +256,11 @@
       </widget>
      </item>
      <item>
-      <widget class="QLineEdit" name="state_lineEdit"/>
+      <widget class="QLineEdit" name="state_lineEdit">
+       <property name="readOnly">
+        <bool>true</bool>
+       </property>
+      </widget>
      </item>
     </layout>
    </item>
