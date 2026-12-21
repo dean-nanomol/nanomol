@@ -17,6 +17,7 @@ separately for each type code, e.g. `MUX-001`, `SHUT-002`.
 
 | Type code | Kind of instrument          |
 |-----------|-----------------------------|
+| MUX       | Relay multiplexer           |
 | SHUT      | Solenoid shutter controller |
 
 ## Serial numbers
@@ -26,3 +27,4 @@ Status is `in use` or `retired`.
 | Serial number | Instrument                  | Board              | Written    | Status | Notes |
 |---------------|-----------------------------|--------------------|------------|--------|-------|
 | SHUT-001      | Solenoid shutter controller | Arduino Nano Every | 2026-12-18 | in use |       |
+| MUX-001       | Relay multiplexer 12_12_1   | Arduino Nano Every | 2026-12-21 | in use |       |
