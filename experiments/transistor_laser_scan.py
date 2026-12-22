@@ -54,33 +54,36 @@ class transistor_laser_scan(interactive_ui):
         self.grid_scan_is_running = False
     
     def run_grid_scan(self):
-        self.configure_XY_grid()
-        self.configure_scan_direction()
-        self.MCLS1.system_enable = 1
-        self.MCLS1.channel = 2
-        self.MCLS1.enable = 1
-        self.save_scan_attrs()
-        self.point_counter = 1
-        self.t0 = time.time()
-        for self.position_primary in self.primary_axis_points:
-            self.primary_axis_stage.move_absolute(self.position_primary)
-            self.primary_axis_stage.wait_for_motion()
-            for self.position_secondary in self.secondary_axis_points:
-                self.secondary_axis_stage.move_absolute(self.position_secondary)
-                self.secondary_axis_stage.wait_for_motion()
-                self.measure_grid_point()
-                self.point_counter += 1
+        try:
+            self.configure_XY_grid()
+            self.configure_scan_direction()
+            self.MCLS1.system_enable = 1
+            self.MCLS1.channel = 2
+            self.MCLS1.enable = 1
+            self.save_scan_attrs()
+            self.point_counter = 1
+            self.t0 = time.time()
+            for self.position_primary in self.primary_axis_points:
+                self.primary_axis_stage.move_absolute(self.position_primary)
+                self.primary_axis_stage.wait_for_motion()
+                for self.position_secondary in self.secondary_axis_points:
+                    self.secondary_axis_stage.move_absolute(self.position_secondary)
+                    self.secondary_axis_stage.wait_for_motion()
+                    self.measure_grid_point()
+                    self.point_counter += 1
+                    if not self.grid_scan_is_running:
+                        break
+                    if self.delay_grid != 0:
+                        time.sleep(self.delay_grid)
                 if not self.grid_scan_is_running:
                     break
-                if self.delay_grid != 0:
-                    time.sleep(self.delay_grid)
-            if not self.grid_scan_is_running:
-                break
-        self.grid_scan_is_running = False
-        self.datafile.flush()
-        if not self.parameter_sweep_is_running:
-            self.MCLS1.enable = 0
-            self.MCLS1.system_enable = 0
+        finally:
+            # also after an error, so that a new scan can start and the laser doesn't stay on
+            self.grid_scan_is_running = False
+            self.datafile.flush()
+            if not self.parameter_sweep_is_running:
+                self.MCLS1.enable = 0
+                self.MCLS1.system_enable = 0
     
     def start_parameter_sweep(self):
         if not self.parameter_sweep_is_running:
@@ -89,20 +92,23 @@ class transistor_laser_scan(interactive_ui):
             self.parameter_sweep_thread.start()
     
     def run_parameter_sweep(self):
-        self.configure_parameter_sweep()
-        for param_value in self.param_sweep_values:
-            if self.param_sweep_laser_current_radioButton.isChecked():
-                self.MCLS1.channel = 2
-                self.MCLS1.current = param_value
-            elif self.param_sweep_delay_grid_radioButton.isChecked():
-                self.delay_grid_doubleSpinBox.setValue(param_value)
-            self.start_grid_scan()
-            self.grid_scan_thread.join()
-            if not self.parameter_sweep_is_running:
-                break
-        self.parameter_sweep_is_running = False
-        self.MCLS1.enable = 0
-        self.MCLS1.system_enable = 0
+        try:
+            self.configure_parameter_sweep()
+            for param_value in self.param_sweep_values:
+                if self.param_sweep_laser_current_radioButton.isChecked():
+                    self.MCLS1.channel = 2
+                    self.MCLS1.current = param_value
+                elif self.param_sweep_delay_grid_radioButton.isChecked():
+                    self.delay_grid_doubleSpinBox.setValue(param_value)
+                self.start_grid_scan()
+                self.grid_scan_thread.join()
+                if not self.parameter_sweep_is_running:
+                    break
+        finally:
+            # also after an error, so that a new sweep can start and the laser doesn't stay on
+            self.parameter_sweep_is_running = False
+            self.MCLS1.enable = 0
+            self.MCLS1.system_enable = 0
     
     def stop_parameter_sweep(self):
         self.parameter_sweep_is_running = False
@@ -138,6 +144,7 @@ class transistor_laser_scan(interactive_ui):
             grid_Y_scan_stop = round(self.grid_Y_start - (self.num_Y_points-1)*self.grid_Y_step, ndigits=3)
         self.grid_X_points = np.linspace(self.grid_X_start, grid_X_scan_stop, num = self.num_X_points)
         self.grid_Y_points = np.linspace(self.grid_Y_start, grid_Y_scan_stop, num = self.num_Y_points)
+        self.num_grid_points = self.num_X_points * self.num_Y_points
     
     def configure_scan_direction(self):
         # primary axis is the external scan loop, the secondary axis is scanned for each point of the primary 
@@ -170,7 +177,6 @@ class transistor_laser_scan(interactive_ui):
         
     def calculate_number_grid_points(self):
         self.configure_XY_grid()
-        self.num_grid_points = self.num_X_points * self.num_Y_points
         self.grid_num_points_lineEdit.setText('{} x {} = {}'.format(self.num_X_points, self.num_Y_points, self.num_grid_points))
     
     def measure_grid_point(self):
