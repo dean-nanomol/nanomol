@@ -48,10 +48,10 @@ class transistor_transfer_laser_ON_OFF(interactive_ui):
         self.t0 = time.time()
         for self.position_primary in self.primary_axis_points:
             self.primary_axis_stage.move_absolute(self.position_primary)
-            self.wait_for_motion_completed(self.primary_axis_stage)
+            self.primary_axis_stage.wait_for_motion()
             for self.position_secondary in self.secondary_axis_points:
                 self.secondary_axis_stage.move_absolute(self.position_secondary)
-                self.wait_for_motion_completed(self.secondary_axis_stage)
+                self.secondary_axis_stage.wait_for_motion()
                 self.measure_grid_point()
                 self.point_counter += 1
                 if not self.grid_scan_is_running:
@@ -104,8 +104,8 @@ class transistor_transfer_laser_ON_OFF(interactive_ui):
         self.transfer.start_measurement(datafile=self.datafile, path=self.laserON_group.name)
         self.transfer.measurement_thread.join()
         self.shutter_controller.close_shutter(self.shutter_number_635nm)
-        self.active_point_group.attrs.create('X_measured', self.stage_X.position())
-        self.active_point_group.attrs.create('Y_measured', self.stage_Y.position())
+        self.active_point_group.attrs.create('X_measured', self.stage_X.position)
+        self.active_point_group.attrs.create('Y_measured', self.stage_Y.position)
         self.update_progress()
         
     def save_scan_attrs(self):

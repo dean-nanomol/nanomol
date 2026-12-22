@@ -64,10 +64,10 @@ class transistor_laser_scan(interactive_ui):
         self.t0 = time.time()
         for self.position_primary in self.primary_axis_points:
             self.primary_axis_stage.move_absolute(self.position_primary)
-            self.wait_for_motion_completed(self.primary_axis_stage)
+            self.primary_axis_stage.wait_for_motion()
             for self.position_secondary in self.secondary_axis_points:
                 self.secondary_axis_stage.move_absolute(self.position_secondary)
-                self.wait_for_motion_completed(self.secondary_axis_stage)
+                self.secondary_axis_stage.wait_for_motion()
                 self.measure_grid_point()
                 self.point_counter += 1
                 if not self.grid_scan_is_running:
@@ -157,14 +157,14 @@ class transistor_laser_scan(interactive_ui):
             self.secondary_axis_points = self.grid_Y_points
     
     def current_position_as_start(self):
-        position_X = round(self.stage_X.position(), ndigits=3)
-        position_Y = round(self.stage_Y.position(), ndigits=3)
+        position_X = round(self.stage_X.position, ndigits=3)
+        position_Y = round(self.stage_Y.position, ndigits=3)
         self.grid_X_start_doubleSpinBox.setValue(position_X)
         self.grid_Y_start_doubleSpinBox.setValue(position_Y)
     
     def current_position_as_stop(self):
-        position_X = round(self.stage_X.position(), ndigits=3)
-        position_Y = round(self.stage_Y.position(), ndigits=3)
+        position_X = round(self.stage_X.position, ndigits=3)
+        position_Y = round(self.stage_Y.position, ndigits=3)
         self.grid_X_stop_doubleSpinBox.setValue(position_X)
         self.grid_Y_stop_doubleSpinBox.setValue(position_Y)
         
@@ -194,8 +194,8 @@ class transistor_laser_scan(interactive_ui):
         self.transfer.start_measurement(datafile=self.datafile, path=self.laserON_group.name)
         self.transfer.measurement_thread.join()
         self.shutter_controller.close_shutter(self.shutter_number_635nm)
-        self.active_point_group.attrs.create('X_measured', self.stage_X.position())
-        self.active_point_group.attrs.create('Y_measured', self.stage_Y.position())
+        self.active_point_group.attrs.create('X_measured', self.stage_X.position)
+        self.active_point_group.attrs.create('Y_measured', self.stage_Y.position)
         self.update_progress()
         
     def save_scan_attrs(self):
@@ -235,10 +235,6 @@ class transistor_laser_scan(interactive_ui):
                                                             self.point_counter, self.num_grid_points,
                                                             elapsed_h, elapsed_min,
                                                             remaining_h, remaining_min) )
-    
-    def wait_for_motion_completed(self, stage):
-        while stage.is_moving():
-            time.sleep(0.01)
     
     def shutdown(self):
         if not self.grid_scan_is_running:
