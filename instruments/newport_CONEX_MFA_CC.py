@@ -7,8 +7,7 @@ Created on Mon Oct 30 15:30:07 2023
 
 import os
 import time
-import threading
-from PyQt6 import QtWidgets, uic
+from PyQt6 import QtCore, QtWidgets, uic
 from nanomol.instruments.serial_instrument import serial_instrument
 from nanomol.utils.interactive_ui import interactive_ui
 
@@ -230,104 +229,158 @@ class newport_CONEX_MFA_CC(serial_instrument):
         if not state.startswith('NOT REFERENCED'):
             raise RuntimeError('{}: {} after reboot'.format(self, state))
 
-class newport_CONEX_MFA_CC_XY_ui(interactive_ui):
+class newport_CONEX_MFA_CC_ui(interactive_ui):
     """
-    User interface for 2 axes CONEX-MFA-CC.
+    Window for one CONEX stage: state and position, read again and again while the window is shown, moves, stop,
+    software limits, home and reboot. Buttons are enabled only when the controller would accept them, and errors are
+    shown in the window.
+    stage : newport_CONEX_MFA_CC
+    axis_name : str
+        Shown in the title, e.g. 'X'.
+    """
+    refresh_interval_moving = 200     # ms, between reads of state and position while the stage moves or homes
+    refresh_interval_at_rest = 1000   # ms
+    
+    def __init__(self, stage, axis_name):
+        super().__init__()
+        self.stage = stage
+        ui_file_path = os.path.join(os.path.dirname(__file__), 'newport_CONEX_MFA_CC.ui')
+        uic.loadUi(ui_file_path, self)
+        self.connect_widgets_by_name()
+        self.setWindowTitle('CONEX {}'.format(axis_name))
+        self.stage_groupBox.setTitle('{}: {}, {}'.format(axis_name, stage.instrument.port, stage.stage_id))
+        self.move_absolute_pushButton.clicked.connect(
+            lambda: self.run_stage_action(self.stage.move_absolute, self.move_absolute_position))
+        self.move_relative_negative_pushButton.clicked.connect(lambda: self.move_relative(-1))
+        self.move_relative_positive_pushButton.clicked.connect(lambda: self.move_relative(1))
+        self.stop_pushButton.clicked.connect(lambda: self.run_stage_action(self.stage.stop))
+        self.software_limit_min_doubleSpinBox.editingFinished.connect(
+            lambda: self.set_software_limit('software_limit_min'))
+        self.software_limit_max_doubleSpinBox.editingFinished.connect(
+            lambda: self.set_software_limit('software_limit_max'))
+        self.home_pushButton.clicked.connect(lambda: self.run_stage_action(self.stage.home))
+        self.reboot_pushButton.clicked.connect(self.reboot)
+        self.refresh_timer = QtCore.QTimer(self)
+        self.refresh_timer.timeout.connect(self.refresh)
+        self.read_software_limits()
+    
+    def showEvent(self, event):
+        """ reads state and position while the window is shown """
+        super().showEvent(event)
+        self.refresh()
+        self.refresh_timer.start()
+    
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.refresh_timer.stop()
+    
+    def refresh(self):
+        """
+        Shows the state and position, and enables the buttons that the controller would accept in this state.
+        Positioner errors are shown as a message: reading the state clears them in the controller.
+        """
+        try:
+            state, errors = self.stage.status()
+            position = self.stage.position
+        except Exception as error:
+            self.show_message(str(error))
+            return
+        homed = not state.startswith('NOT REFERENCED')
+        moving = state in self.stage.moving_states
+        ready = state.startswith('READY')
+        self.state_lineEdit.setText(state if homed else 'NOT HOMED')
+        self.state_lineEdit.setToolTip(state)
+        self.state_lineEdit.setStyleSheet('' if homed else 'color: red')
+        self.position_lineEdit.setText('{:.6f}'.format(position))
+        if errors:
+            self.show_message('{}: {}'.format(state, '; '.join(errors)))
+        for widget in (self.move_absolute_pushButton, self.move_relative_negative_pushButton,
+                       self.move_relative_positive_pushButton, self.software_limit_min_doubleSpinBox,
+                       self.software_limit_max_doubleSpinBox):
+            widget.setEnabled(ready)
+        self.stop_pushButton.setEnabled(moving)
+        self.home_pushButton.setEnabled(not homed)
+        self.reboot_pushButton.setEnabled(not moving)
+        self.refresh_timer.setInterval(self.refresh_interval_moving if moving else self.refresh_interval_at_rest)
+    
+    def run_stage_action(self, action, *arguments):
+        """ Calls action(*arguments), shows its error in the window if it raises one, then refreshes the window. """
+        try:
+            action(*arguments)
+            self.message_label.clear()
+        except Exception as error:
+            self.show_message(str(error))
+        self.refresh()
+    
+    def show_message(self, text):
+        """
+        Shows text in red under the buttons. Qt doesn't make a window taller when a word-wrapped label needs more lines,
+        and squeezes the other widgets instead, so the window is made taller here by the height the label lacks.
+        """
+        self.message_label.setText(text)
+        missing_height = self.message_label.heightForWidth(self.message_label.width()) - self.message_label.height()
+        if missing_height > 0:
+            window = self.window()
+            window.resize(window.width(), window.height() + missing_height)
+    
+    def move_relative(self, direction):
+        """ direction : -1 or 1 """
+        if self.custom_step_checkBox.isChecked():
+            step = self.move_relative_custom_step
+        else:
+            step = float(self.move_relative_step)
+        self.run_stage_action(self.stage.move_relative, direction * step)
+    
+    def read_software_limits(self):
+        try:
+            self.software_limit_min_doubleSpinBox.setValue(self.stage.software_limit_min)
+            self.software_limit_max_doubleSpinBox.setValue(self.stage.software_limit_max)
+        except Exception as error:
+            self.show_message(str(error))
+    
+    def set_software_limit(self, limit_name):
+        """
+        Sends a limit as soon as its box is left or Enter is pressed, so that the boxes show the limits in force: a
+        separate set button could be forgotten. Then shows the limits the controller has, which are unchanged if it
+        refused the new one.
+        
+        limit_name : str
+            'software_limit_min' or 'software_limit_max'
+        """
+        try:
+            # only when changed: the box is also left when the window loses focus, or when a move disables the box
+            if getattr(self, limit_name) != getattr(self.stage, limit_name):
+                setattr(self.stage, limit_name, getattr(self, limit_name))
+                self.message_label.clear()
+        except Exception as error:
+            self.show_message(str(error))
+        self.read_software_limits()
+    
+    def reboot(self):
+        """ Asks for confirmation, then reboots the controller, which also restores the stored software limits. """
+        reply = QtWidgets.QMessageBox.question(self, self.windowTitle(), 'Reboot the controller? The stage will '
+                                               'need homing before it can move again.',
+                                               defaultButton=QtWidgets.QMessageBox.StandardButton.No)
+        if reply == QtWidgets.QMessageBox.StandardButton.Yes:
+            self.run_stage_action(self.stage.reboot)
+            self.read_software_limits()
+
+
+class newport_CONEX_MFA_CC_XY_ui(QtWidgets.QWidget):
+    """
+    Window for the X and Y stages: two newport_CONEX_MFA_CC_ui side by side.
+    stage_X, stage_Y : newport_CONEX_MFA_CC
     """
     def __init__(self, stage_X, stage_Y):
         super().__init__()
-        self.stage_X = stage_X
-        self.stage_Y = stage_Y
-        ui_file_path = os.path.join(os.path.dirname(__file__), 'newport_CONEX_MFA_CC_XY.ui')
-        uic.loadUi(ui_file_path, self)
-        self.connect_widgets_by_name()
-        self.state_X_pushButton.clicked.connect(self.state_X_update)
-        self.state_Y_pushButton.clicked.connect(self.state_Y_update)
-        self.update_positions_pushButton.clicked.connect(self.update_positions)
-        self.move_relative_neg_X_pushButton.clicked.connect(self.move_relative_X)
-        self.move_relative_pos_X_pushButton.clicked.connect(self.move_relative_X)
-        self.move_relative_neg_Y_pushButton.clicked.connect(self.move_relative_Y)
-        self.move_relative_pos_Y_pushButton.clicked.connect(self.move_relative_Y)
-        self.move_absolute_X_pushButton.clicked.connect(self.move_absolute)
-        self.move_absolute_Y_pushButton.clicked.connect(self.move_absolute)
-        self.home_X_pushButton.clicked.connect(self.home_X)
-        self.home_Y_pushButton.clicked.connect(self.home_Y)
-        self.reset_X_pushButton.clicked.connect(self.reset_X)
-        self.reset_Y_pushButton.clicked.connect(self.reset_Y)
-        
-    def state_X_update(self):
-        state, errors = self.stage_X.status()
-        self.state_X_lineEdit.setText('; '.join([state] + errors))
-    
-    def state_Y_update(self):
-        state, errors = self.stage_Y.status()
-        self.state_Y_lineEdit.setText('; '.join([state] + errors))
-    
-    def move_absolute(self):
-        if self.sender() == self.move_absolute_X_pushButton and not self.stage_X.is_moving():
-            self.stage_X.move_absolute(self.move_absolute_position_X)
-            motion_thread = threading.Thread(target=self.wait_for_motion_completed, args=(self.stage_X,) )
-            motion_thread.start()
-        elif self.sender() == self.move_absolute_Y_pushButton and not self.stage_Y.is_moving():
-            self.stage_Y.move_absolute(self.move_absolute_position_Y)
-            motion_thread = threading.Thread(target=self.wait_for_motion_completed, args=(self.stage_Y,) )
-            motion_thread.start()
-    
-    def move_relative_X(self):
-        if not self.stage_X.is_moving():
-            if self.sender() == self.move_relative_neg_X_pushButton:
-                direction = -1
-            elif self.sender() == self.move_relative_pos_X_pushButton:
-                direction = 1
-            if self.custom_step_X_checkBox.isChecked():
-                step = float(self.move_relative_custom_step_X)
-            else:
-                step = float(self.move_relative_step_X)
-            self.stage_X.move_relative(step * direction)
-            motion_thread = threading.Thread(target=self.wait_for_motion_completed, args=(self.stage_X,) )
-            motion_thread.start()
-    
-    def move_relative_Y(self):
-        if not self.stage_Y.is_moving():
-            if self.sender() == self.move_relative_neg_Y_pushButton:
-                direction = -1
-            elif self.sender() == self.move_relative_pos_Y_pushButton:
-                direction = 1
-            if self.custom_step_Y_checkBox.isChecked():
-                step = float(self.move_relative_custom_step_Y)
-            else:
-                step = float(self.move_relative_step_Y)
-            self.stage_Y.move_relative(step * direction)
-            motion_thread = threading.Thread(target=self.wait_for_motion_completed, args=(self.stage_Y,) )
-            motion_thread.start()
-                                    
-    def wait_for_motion_completed(self, stage):
-        # called within a thread to avoid blocking gui during motion, update position when finished
-        stage.wait_for_motion()
-        self.update_position(stage)
-        
-    def update_position(self, stage):
-        position = stage.position
-        if stage == self.stage_X:
-            self.position_X_lineEdit.setText('{:.6f}'.format(position))
-        elif stage == self.stage_Y:
-            self.position_Y_lineEdit.setText('{:.6f}'.format(position))
-    
-    def update_positions(self):
-        self.position_X_lineEdit.setText('{:.6f}'.format(self.stage_X.position) )
-        self.position_Y_lineEdit.setText('{:.6f}'.format(self.stage_Y.position) )
-            
-    def home_X(self):
-        self.stage_X.home()
-        
-    def home_Y(self):
-        self.stage_Y.home()
-        
-    def reset_X(self):
-        self.stage_X.reboot()
-        
-    def reset_Y(self):
-        self.stage_Y.reboot()
+        self.stage_X_ui = newport_CONEX_MFA_CC_ui(stage_X, 'X')
+        self.stage_Y_ui = newport_CONEX_MFA_CC_ui(stage_Y, 'Y')
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.stage_X_ui)
+        layout.addWidget(self.stage_Y_ui)
+        self.setWindowTitle('CONEX XY')
     
         
 if __name__ == '__main__' :
