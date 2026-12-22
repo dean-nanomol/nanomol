@@ -10,7 +10,9 @@ channel order.
 
 Pins are the multiplexer's pins, numbered 1 to 25 as on its PCB, not Arduino pins. Each pin has one relay, switched by
 one output of two MCP23017 I/O expanders on I2C. Switching a pin on connects it to its channel. Any number of pins
-can be on at the same time, even several of one channel: the Python window can limit that to one per channel.
+can be on at the same time, even several of one channel: the Python driver and window can limit that to one per
+channel. Every command that switches relays replies only once their contacts have settled, so that a measurement
+started after the reply never sees a contact that is still moving or bouncing.
 
 Built from serial_communication_template, which describes the serial protocol in full: 115200 baud, the computer
 ends every line with '\n', and every line gets exactly one reply line, OK for a command, the value for a query, or
@@ -22,25 +24,27 @@ Commands and queries
     serial number : as written by set_board_serial.ino, or unset, invalid or none (see the template)
 *RST
   puts the instrument in its initial state, the same as after power-up: expanders reset, every pin off
-  reply: OK
+  reply: OK, once the relays have settled
 on N
   N : int, pin number, 1 to 25
   switches pin N on, connecting it to its channel
-  reply: OK
+  reply: OK, once the relay has settled
 off N
   N : int, pin number, 1 to 25
   switches pin N off
-  reply: OK
+  reply: OK, once the relay has settled
 off all
   switches every pin off
-  reply: OK
+  reply: OK, once the relays have settled
 status?
   reply: 25 digits, the state of pins 1 to 25 in order, 1 (on) or 0 (off), read back from the expanders.
     For example 0000000100000000000000000 when only pin 8 is on.
 
 Error replies, to any line: "ERROR: <message>", where <message> is one of
   unknown command, unknown query, unexpected argument, missing argument, invalid argument, argument out of range,
-  command too long, expander not responding
+  command too long, expander not responding, all pins switched off after an expander reset
+The last one: on, off and status? first check that no expander has been reset since power-up or *RST, e.g. by a dip
+in its supply. If one has, they switch every pin off, do nothing else, and reply with this error.
 */
 
 #include <Wire.h>
@@ -54,7 +58,7 @@ Error replies, to any line: "ERROR: <message>", where <message> is one of
 // ---------------------------------------------------------------------------------------------------------------
 const char instrument_maker[] = "eMolMat";
 const char instrument_model[] = "arduino_multiplexer_12_12_1";
-const char firmware_version[] = "1.0";   // major.minor, see the template for when to raise each
+const char firmware_version[] = "1.1";   // major.minor, see the template for when to raise each
 
 // ---------------------------------------------------------------------------------------------------------------
 // Serial communication
@@ -95,6 +99,13 @@ const byte IODIRA = 0x00;   // directions of the port A pins: bit 1 = input, 0 =
 const byte OLATA = 0x14;    // output latches of port A: bit 1 = output high, 0 = low
 const byte port_A = 0;
 const byte port_B = 1;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Relays
+// One TE Axicom IMB06CGR signal relay per pin, normally open, 12 V coil. Datasheet maxima: operate 3 ms, then contact
+// bounce 5 ms; release 3 ms.
+// ---------------------------------------------------------------------------------------------------------------
+const unsigned long relay_settle_time = 10;   // ms waited after switching, before replying: operate + bounce, rounded up
 
 // ---------------------------------------------------------------------------------------------------------------
 // Pins
@@ -157,13 +168,7 @@ void initialise_instrument() {
   delay(expander_reset_duration);
   digitalWrite(expander_reset_pin, HIGH);
   delay(expander_reset_duration);
-
-  // latches low before the expander pins become outputs, so that no relay switches on, even briefly
-  switch_all_pins_off();
-  for (byte index = 0; index < number_of_expanders; index++) {
-    write_register(expanders[index], IODIRA + port_A, 0x00);
-    write_register(expanders[index], IODIRA + port_B, 0x00);
-  }
+  set_up_expanders();
 }
 
 // Commands change the instrument's state. A command sends nothing itself: handle_line() replies OK when it returns.
@@ -177,15 +182,17 @@ void handle_command(const char *keyword, char *arguments) {
     }
   }
   else if (strcmp(keyword, "on") == 0) {
-    if (parse_pin_number(arguments, pin_index)) {
+    if (parse_pin_number(arguments, pin_index) && check_expanders()) {
       switch_pin(pin_index, true);
     }
   }
   else if (strcmp(keyword, "off") == 0) {
     if (strcmp(arguments, "all") == 0) {
-      switch_all_pins_off();
+      if (check_expanders()) {
+        switch_all_pins_off();
+      }
     }
-    else if (parse_pin_number(arguments, pin_index)) {
+    else if (parse_pin_number(arguments, pin_index) && check_expanders()) {
       switch_pin(pin_index, false);
     }
   }
@@ -203,7 +210,7 @@ void handle_query(const char *keyword, char *arguments) {
     }
   }
   else if (strcmp(keyword, "status?") == 0) {
-    if (check_no_arguments(arguments)) {
+    if (check_no_arguments(arguments) && check_expanders()) {
       reply_pin_states();
     }
   }
@@ -227,8 +234,40 @@ bool parse_pin_number(const char *text, byte &pin_index) {
   return true;
 }
 
+// Switches every pin off and makes the expander pins outputs, from their power-up state or after a reset.
+void set_up_expanders() {
+  // latches low before the expander pins become outputs, so that no relay switches on, even briefly
+  switch_all_pins_off();
+  for (byte index = 0; index < number_of_expanders; index++) {
+    write_register(expanders[index], IODIRA + port_A, 0x00);
+    write_register(expanders[index], IODIRA + port_B, 0x00);
+  }
+}
+
+// Checks that no expander has been reset since set_up_expanders(), e.g. by a dip in its supply. A reset expander
+// makes all its pins inputs, so it no longer drives its relays, whatever is then written to its latches, and
+// status? would still read them as on. If one has been reset, sets every expander up again, which switches every pin
+// off, and sets an error, so that the computer learns that its pins were switched off.
+// Returns false, and sets an error, if an expander was reset or doesn't respond.
+bool check_expanders() {
+  for (byte index = 0; index < number_of_expanders; index++) {
+    for (byte port = port_A; port <= port_B; port++) {
+      byte directions;
+      if (!read_register(expanders[index], IODIRA + port, directions)) {
+        return false;
+      }
+      if (directions != 0x00) {
+        set_up_expanders();
+        set_error("all pins switched off after an expander reset");
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 // Switches one pin on or off, leaving the others as they are: reads the latches of its port, changes its bit, and
-// writes them back.
+// writes them back. Returns once the relay has settled.
 void switch_pin(byte pin_index, bool on) {
   const expander_output &output = pins[pin_index];
   byte latches;
@@ -236,14 +275,17 @@ void switch_pin(byte pin_index, bool on) {
     bitWrite(latches, output.bit, on ? 1 : 0);
     write_register(output.expander, OLATA + output.port, latches);
   }
+  delay(relay_settle_time);
 }
 
 // Sets every latch low, which switches every pin off. Carries on to the other ports if one expander fails.
+// Returns once the relays have settled.
 void switch_all_pins_off() {
   for (byte index = 0; index < number_of_expanders; index++) {
     write_register(expanders[index], OLATA + port_A, 0x00);
     write_register(expanders[index], OLATA + port_B, 0x00);
   }
+  delay(relay_settle_time);
 }
 
 // Sends the state of every pin, from pin 1, as one line of digits: 1 (on) or 0 (off), read back from the latches.
