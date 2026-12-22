@@ -58,7 +58,7 @@ in its supply. If one has, they switch every pin off, do nothing else, and reply
 // ---------------------------------------------------------------------------------------------------------------
 const char instrument_maker[] = "eMolMat";
 const char instrument_model[] = "arduino_multiplexer_12_12_1";
-const char firmware_version[] = "1.1";   // major.minor, see the template for when to raise each
+const char firmware_version[] = "1.2";   // major.minor, see the template for when to raise each
 
 // ---------------------------------------------------------------------------------------------------------------
 // Serial communication
@@ -289,18 +289,34 @@ void switch_all_pins_off() {
 }
 
 // Sends the state of every pin, from pin 1, as one line of digits: 1 (on) or 0 (off), read back from the latches.
-// Reads every pin before sending anything, so that a failed read sends nothing but the error.
+// Reads the latches of each port once, rather than once per pin, as every I2C read takes about 0.4 ms. Reads them all
+// before sending anything, so that a failed read sends nothing but the error.
 void reply_pin_states() {
+  byte latches[number_of_expanders][2];   // [position in expanders][port]
+  for (byte index = 0; index < number_of_expanders; index++) {
+    for (byte port = port_A; port <= port_B; port++) {
+      if (!read_register(expanders[index], OLATA + port, latches[index][port])) {
+        return;
+      }
+    }
+  }
   char states[number_of_pins + 1];   // +1 for the terminating null character
   for (byte index = 0; index < number_of_pins; index++) {
-    byte latches;
-    if (!read_register(pins[index].expander, OLATA + pins[index].port, latches)) {
-      return;
-    }
-    states[index] = bitRead(latches, pins[index].bit) ? '1' : '0';
+    const expander_output &output = pins[index];
+    states[index] = bitRead(latches[expander_position(output.expander)][output.port], output.bit) ? '1' : '0';
   }
   states[number_of_pins] = '\0';
   Serial.println(states);
+}
+
+// Position of an expander's I2C address in expanders[]
+byte expander_position(byte expander) {
+  for (byte index = 0; index < number_of_expanders; index++) {
+    if (expanders[index] == expander) {
+      return index;
+    }
+  }
+  return 0;   // not reached: every expander in pins[] is in expanders[]
 }
 
 // Writes value to one register of an expander. Returns false, and sets an error, if the expander doesn't
