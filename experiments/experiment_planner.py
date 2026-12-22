@@ -12,7 +12,8 @@ of actions:
       starts the measurement, waits until it has finished, and moves on to the next action.
     - settings actions, e.g. instrument settings or the multiplexer: the planner copies the settings
       into the window, which sends them to the instrument as when a user changes its widgets, then
-      moves on to the next action.
+      moves on to the next action. Settings defined by the window itself, like the multiplexer channels,
+      send their values to the instrument directly.
 
 To make a new window available in the planner, pass it in the experiments dictionary when creating
 the planner. Its settings are the widgets named as in interactive_ui (e.g. V_GS_doubleSpinBox), found
@@ -43,7 +44,8 @@ from PyQt6.QtGui import QFont
 # hidden : settings not shown in the table. They stay as they are set in the experiment window.
 # defaults : setting name -> value used for a new action. Settings without a default use the value that
 #            the experiment window has when the planner is created.
-# settings : function(window) returning the list of settings, instead of finding them from the widget names.
+# settings : function(window) returning the list of settings, instead of finding them from the widget names. Each
+#            setting needs the methods of experiment_setting, e.g. multiplexer_channel_setting in the multiplexer module.
 # record_in_measurements : the current settings of this window are saved as attributes of the hdf5 group of
 #         every measurement action, named <record_in_measurements>_<setting name>.
 # duration : function(settings) returning the duration in s of an action with these settings ({setting name: value}),
@@ -121,7 +123,7 @@ settings_hints = {
         'order': ['{}_{}'.format(name, ch) for ch in 'ab' for name in keithley_channel_settings],
         },
     'arduino_multiplexer_12_12_1_ui': {
-        'settings': lambda window: multiplexer_channel_settings(window),
+        'settings': lambda window: window.channel_settings(),
         'record_in_measurements': 'multiplexer',
         },
     }
@@ -230,6 +232,14 @@ class experiment_setting():
         self.write_editor(editor, self.default)
         return editor
 
+    def problem(self, value):
+        """
+        Returns what is wrong with value, or None if this setting accepts it. Always None here: these editors only
+        hold values that the widget in the experiment window accepts too. Settings whose editor takes any text,
+        e.g. multiplexer_channel_setting, say here what is wrong with it.
+        """
+        return None
+
     def read_editor(self, editor):
         if self.kind in ['float', 'int']:
             return editor.value()
@@ -262,65 +272,6 @@ class experiment_setting():
         except TypeError:
             return False
         return True
-
-
-class checkbox_choice_setting(experiment_setting):
-    """
-    Group of checkboxes of which one, or none, is checked, shown in the planner as a drop-down menu.
-    Used for the channels of the multiplexer, where each checkbox switches one pin.
-    Values are the text of the checked checkbox, e.g. 'pin 8', or 'off' if none is checked.
-    """
-
-    off = 'off'
-
-    def __init__(self, name, label, checkboxes):
-        super().__init__(name, label, 'choice', checkboxes)
-
-    def choices(self):
-        return [self.off] + [checkbox.text() for checkbox in self.widgets]
-
-    def get_value(self):
-        checked = [checkbox.text() for checkbox in self.widgets if checkbox.isChecked()]
-        if len(checked) == 0:
-            return self.off
-        # more than one only if pins were switched in the window without exclusive mode
-        return ', '.join(checked)
-
-    def set_value(self, value):
-        """
-        Check the checkbox whose text is value, uncheck the others. The checkboxes to uncheck are changed
-        first, so that the window switches pins OFF before switching the new pin ON.
-        """
-        for checkbox in self.widgets:
-            if checkbox.text() != value:
-                checkbox.setChecked(False)
-        for checkbox in self.widgets:
-            if checkbox.text() == value:
-                checkbox.setChecked(True)
-
-
-def multiplexer_channel_settings(multiplexer_window):
-    """
-    One setting for each channel of the multiplexer window, i.e. each group box of pin checkboxes,
-    to choose which pin of the channel is ON.
-
-    multiplexer_window : arduino_multiplexer_12_12_1_ui
-
-    Returns
-    settings : list of checkbox_choice_setting
-    """
-    settings = []
-    for groupbox in multiplexer_window.findChildren(QtWidgets.QGroupBox):
-        checkboxes = [checkbox for checkbox in groupbox.findChildren(QtWidgets.QCheckBox)
-                      if checkbox in multiplexer_window.pin_checkboxes]
-        if len(checkboxes) == 0:
-            continue
-        # sort by pin number
-        checkboxes.sort(key=multiplexer_window.pin_checkboxes.index)
-        title = groupbox.title().strip()
-        settings.append(checkbox_choice_setting(title.replace(' ', '_'), title, checkboxes))
-    settings.sort(key=lambda setting: setting.name)
-    return settings
 
 
 def format_duration(seconds):
@@ -599,6 +550,19 @@ class action_row(QtWidgets.QFrame):
         """
         settings = {name: setting.read_editor(editor) for name, (setting, editor) in self.editors.items()}
         return {'action': self.action_comboBox.currentText(), 'settings': settings}
+
+    def setting_problems(self):
+        """
+        Returns
+        problems : list of str
+            what is wrong with the settings of this row, as '<setting label>: <problem>'
+        """
+        problems = []
+        for setting, editor in self.editors.values():
+            problem = setting.problem(setting.read_editor(editor))
+            if problem is not None:
+                problems.append('{}: {}'.format(setting.label, problem))
+        return problems
 
     def set_action(self, action):
         """
@@ -1129,6 +1093,15 @@ class experiment_planner(QtWidgets.QWidget):
                                        'action_name': row.action_comboBox.currentText()})
         if len(self.steps) == 0:
             self.log('cannot start plan: no actions in the plan')
+            return
+        problems = ['group {}, action {} ({}), {}'.format(group_index + 1, action_index + 1,
+                                                         row.action_comboBox.currentText(), problem)
+                    for group_index, group in enumerate(self.groups())
+                    for action_index, row in enumerate(group.rows()) for problem in row.setting_problems()]
+        if len(problems) > 0:
+            self.log('cannot start plan: invalid settings')
+            for problem in problems:
+                self.log('    {}'.format(problem))
             return
         if not self.datafile:
             self.log('cannot start plan: the datafile is closed')
