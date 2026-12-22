@@ -1377,8 +1377,9 @@ class experiment_planner(QtWidgets.QWidget):
 
     def set_plan_controls(self):
         """
-        The plan cannot be edited, and measurements cannot be started from their own windows, while a plan
-        is running. After shut down only the plan can be saved.
+        The plan cannot be edited, measurements cannot be started from their own windows, and the windows of
+        settings actions are greyed out, so that no instrument is changed by hand, while a plan is running.
+        After shut down only the plan can be saved.
         """
         can_edit = not self.plan_is_running and not self.is_shut_down
         self.start_pushbutton.setEnabled(can_edit)
@@ -1391,6 +1392,9 @@ class experiment_planner(QtWidgets.QWidget):
         for experiment in self.experiments.values():
             if hasattr(experiment, 'start_pushbutton'):
                 experiment.start_pushbutton.setEnabled(can_edit)
+            if not is_measurement_action(experiment):
+                # the planner still changes their settings: widgets of a disabled window can be set from the code
+                experiment.setEnabled(can_edit)
 
     def running_measurements(self):
         """ names of the measurement actions whose measurement is running, also if started from their own window """
