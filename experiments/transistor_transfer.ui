@@ -692,47 +692,6 @@
    </item>
    <item>
     <layout class="QGridLayout" name="gridLayout_2">
-     <item row="0" column="2" rowspan="2">
-      <widget class="QGroupBox" name="groupBox_6">
-       <property name="title">
-        <string>smu interaction mode</string>
-       </property>
-       <layout class="QVBoxLayout" name="verticalLayout_2">
-        <property name="spacing">
-         <number>3</number>
-        </property>
-        <property name="leftMargin">
-         <number>6</number>
-        </property>
-        <property name="topMargin">
-         <number>3</number>
-        </property>
-        <property name="rightMargin">
-         <number>6</number>
-        </property>
-        <property name="bottomMargin">
-         <number>3</number>
-        </property>
-        <item>
-         <widget class="QRadioButton" name="smu_interaction_real_time_radioButton">
-          <property name="text">
-           <string>real time</string>
-          </property>
-          <property name="checked">
-           <bool>true</bool>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QRadioButton" name="smu_interaction_scripted_radioButton">
-          <property name="text">
-           <string>scripted</string>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
-     </item>
      <item row="1" column="0">
       <widget class="QCheckBox" name="live_plotting_checkBox">
        <property name="layoutDirection">

@@ -75,7 +75,7 @@ settings_hints = {
                   'V_GS_min_transfer', 'V_GS_max_transfer', 'V_GS_step_transfer',
                   'first_point_delay', 'delay_points', 'delay_curves',
                   'sweep_direction', 'sweep_mode', 'curve_direction', 'curve_mode',
-                  'ch_GS', 'ch_DS', 'smu_interaction_mode', 'idle_behaviour', 'live_plotting',
+                  'ch_GS', 'ch_DS', 'idle_behaviour', 'live_plotting',
                   'description', 'N_measurements'],
         'hidden': ['save_data'],  # the planner always saves data
         },

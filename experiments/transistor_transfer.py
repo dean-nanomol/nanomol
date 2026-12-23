@@ -45,15 +45,12 @@ class transistor_transfer(interactive_ui):
         self.sweep_loop_radioButton.clicked.connect(self.set_sweep_loop)
         self.curve_one_way_radioButton.clicked.connect(self.set_curve_loop)
         self.curve_loop_radioButton.clicked.connect(self.set_curve_loop)
-        self.smu_interaction_real_time_radioButton.clicked.connect(self.set_smu_interaction_mode)
-        self.smu_interaction_scripted_radioButton.clicked.connect(self.set_smu_interaction_mode)
         self.sweep_direction_positive_radioButton.clicked.connect(self.set_sweep_direction)
         self.sweep_direction_negative_radioButton.clicked.connect(self.set_sweep_direction)
         self.curve_direction_positive_radioButton.clicked.connect(self.set_curve_direction)
         self.curve_direction_negative_radioButton.clicked.connect(self.set_curve_direction)
         self.plot_widgets_set_up = False
         self.set_measurement_mode()
-        self.set_smu_interaction_mode()
         self.setup_plot_widgets()
         self.update_plots_signal.connect(self.update_plots)
         self.clear_plots_signal.connect(self.clear_plots)
@@ -87,10 +84,7 @@ class transistor_transfer(interactive_ui):
                 self.data_path = None
         if not self.measurement_is_running:  # do nothing if measurement is already running
             self.measurement_is_running = True
-            if self.smu_interaction_mode == 'real_time':
-                self.measurement_thread = threading.Thread(target=self.run_measurement)
-            elif self.smu_interaction_mode == 'scripted':
-                self.measurement_thread = threading.Thread(target=self.run_scripted_measurement)
+            self.measurement_thread = threading.Thread(target=self.run_measurement)
             self.measurement_thread.start()
             
     def stop_measurement(self):
@@ -170,7 +164,7 @@ class transistor_transfer(interactive_ui):
             # always runs, also when the measurement is stopped by an error
             self.end_measurement(error)
             
-    def end_measurement(self, error=None, scripted=False):
+    def end_measurement(self, error=None):
         """
         Called at the end of every measurement, also when the measurement is stopped by an error.
         If the measurement ended normally or was stopped by the user, the smu outputs are set as chosen in
@@ -180,17 +174,8 @@ class transistor_transfer(interactive_ui):
         
         error : BaseException or None
             exception that stopped the measurement. None if it ended normally or was stopped by the user.
-        scripted : bool
-            True when called from run_scripted_measurement(). After an error the sweep running on the smu
-            is aborted, and the data of the curve being measured is read from the smu buffer.
         """
         cleanup_errors = []
-        if error is not None and scripted:
-            for ch in self.channels_in_use:
-                try:
-                    self.smu.abort(ch)
-                except Exception as exception:
-                    cleanup_errors.append(exception)
         for ch in self.channels_in_use:
             try:
                 if error is None:
@@ -201,7 +186,7 @@ class transistor_transfer(interactive_ui):
                 cleanup_errors.append(exception)
         if error is not None and self.data_path is not None:
             try:
-                self.save_data_after_error(error, scripted)
+                self.save_data_after_error(error)
             except Exception as exception:
                 cleanup_errors.append(exception)
         self.measurement_is_running = False
@@ -212,7 +197,7 @@ class transistor_transfer(interactive_ui):
             # no other error is being raised: raise one, so that whoever started the measurement knows
             raise RuntimeError('measurement did not end correctly, see the errors printed above') from cleanup_errors[0]
     
-    def save_data_after_error(self, error, scripted=False):
+    def save_data_after_error(self, error):
         """ save the error message, and the data of the curve that was being measured when the error happened """
         error_message = ''.join(traceback.format_exception(type(error), error, error.__traceback__))
         if self.active_sweep_group is not None:
@@ -220,13 +205,9 @@ class transistor_transfer(interactive_ui):
             self.data_path.file.flush()
         if self.unsaved_data:
             # curve that was being measured when the error happened
-            if scripted:
-                self.save_smu_buffer_data()
-                self.active_curve_group.attrs.create('error', error_message)
-            else:
-                self.active_curve_group.attrs.create('error', error_message)
-                if len(self.data[self.dataset_labels['time']]) > 0:
-                    self.save_data()
+            self.active_curve_group.attrs.create('error', error_message)
+            if len(self.data[self.dataset_labels['time']]) > 0:
+                self.save_data()
         self.data_path.file.flush()
             
     def configure_measurement(self):
@@ -273,7 +254,6 @@ class transistor_transfer(interactive_ui):
         self.active_sweep_group.attrs.create('measurement_mode', self.measurement_mode)
         self.active_sweep_group.attrs.create('GS_channel', self.ch_GS)
         self.active_sweep_group.attrs.create('DS_channel', self.ch_DS)
-        self.active_sweep_group.attrs.create('smu_interaction_mode', self.smu_interaction_mode)
         for key, value in self.smu.get_settings().items():
             self.active_sweep_group.attrs.create('keithley_{}'.format(key), value)
         timestamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time()) )
@@ -295,77 +275,6 @@ class transistor_transfer(interactive_ui):
                 data -= data[0]
             self.active_curve_group.create_dataset(dataset_name, data=np.array(data) )
         self.data_path.file.flush()
-    
-    def run_scripted_measurement(self):
-        # used by end_measurement() to know which outputs to turn off and which data to save
-        self.channels_in_use = [self.ch_GS, self.ch_DS]
-        self.active_sweep_group = None
-        self.unsaved_data = False  # True while a curve is measured and not yet saved
-        error = None
-        try:
-            self.configure_scripted_measurement()
-            for self.measurement_counter in range(self.N_measurements):
-                for self.V1_active in self.V1:
-                    if self.first_point_delay != 0.0:
-                        self.smu.set_source_level(self.V1_ch, 'v', self.V1_active)
-                        self.smu.set_source_level(self.V2_ch, 'v', self.V_script_start)
-                        self.smu.set_output(self.V1_ch, 1)
-                        self.smu.set_output(self.V2_ch, 1)
-                        time.sleep(self.first_point_delay)
-                    self.smu.set_source_level(self.V1_ch, 'v', self.V1_active)
-                    # from here the smu buffer holds data of this curve, not yet saved
-                    self.unsaved_data = True
-                    self.smu.run_script_until_operation_complete(self.transfer_script_label, timeout=60000)
-                    # set before saving, so that end_measurement() does not try to save again if saving fails
-                    self.unsaved_data = False
-                    self.save_smu_buffer_data()
-                    if not self.measurement_is_running:
-                        break
-                if not self.measurement_is_running:
-                    break
-        except BaseException as exception:
-            error = exception
-            raise
-        finally:
-            # always runs, also when the measurement is stopped by an error
-            self.end_measurement(error, scripted=True)
-    
-    def configure_scripted_measurement(self):
-        self.V1_ch, self.V2_ch = self.ch_DS, self.ch_GS
-        self.V1 = np.arange(self.V_DS_min_transfer, self.V_DS_max_transfer + self.V_DS_step_transfer, self.V_DS_step_transfer)
-        if self.sweep_direction == -1:
-            self.V1 = np.flip(self.V1)
-        if self.curve_direction == -1:
-            self.V_script_start, self.V_script_end = self.V_GS_max_transfer, self.V_GS_min_transfer
-            V_script_step = -self.V_GS_step_transfer
-        else:
-            self.V_script_start, self.V_script_end = self.V_GS_min_transfer, self.V_GS_max_transfer
-        transfer_script = self.smu.generate_linear_iv_sweep_script(self.V2_ch,
-                                                                   self.V_script_start,
-                                                                   self.V_script_end,
-                                                                   V_script_step,
-                                                                   loop=self.curve_loop,
-                                                                   secondary_ch=self.V1_ch)
-        self.transfer_script_label = 'transfer_script'
-        self.smu.load_script(transfer_script, script_name=self.transfer_script_label)
-        self.save_sweep_attrs()
-    
-    def save_smu_buffer_data(self):
-        self.save_curve_attrs()
-        data_types = ['readings', 'sourcevalues', 'timestamps']
-        DS_I_buffer = self.smu.read_buffer('smu{}.nvbuffer1'.format(self.ch_DS), data_types)
-        GS_I_buffer = self.smu.read_buffer('smu{}.nvbuffer1'.format(self.ch_GS), data_types)
-        data_types = ['readings']
-        DS_V_buffer = self.smu.read_buffer('smu{}.nvbuffer2'.format(self.ch_DS), data_types)
-        GS_V_buffer = self.smu.read_buffer('smu{}.nvbuffer2'.format(self.ch_GS), data_types)
-        self.data = {'time' : DS_I_buffer['timestamps'],
-                     'measured_I_DS' : DS_I_buffer['readings'],
-                     'measured_V_DS' : DS_V_buffer['readings'],
-                     'measured_I_GS' : GS_I_buffer['readings'],
-                     'measured_V_GS' : GS_V_buffer['readings'],
-                     'calculated_V_DS' : DS_I_buffer['sourcevalues'],
-                     'calculated_V_GS' : GS_I_buffer['sourcevalues']}
-        self.save_data()
     
     def set_measurement_mode(self):
         self.measurement_mode = 'transfer'
@@ -397,12 +306,6 @@ class transistor_transfer(interactive_ui):
         elif self.curve_loop_radioButton.isChecked():
             self.curve_loop = True
     
-    def set_smu_interaction_mode(self):
-        if self.smu_interaction_real_time_radioButton.isChecked():
-            self.smu_interaction_mode = 'real_time'
-        elif self.smu_interaction_scripted_radioButton.isChecked():
-            self.smu_interaction_mode = 'scripted'
-        
     def setup_plot_widgets(self):
         # plots occasionally freeze, use this to reset
         self.plot_layout.removeWidget(self.I1_vs_V2)
