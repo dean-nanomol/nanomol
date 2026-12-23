@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>experiment_launcher</class>
+ <widget class="QWidget" name="experiment_launcher">
+  <property name="windowTitle">
+   <string>experiment launcher</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <property name="sizeConstraint">
+    <enum>QLayout::SizeConstraint::SetFixedSize</enum>
+   </property>
+   <item>
+    <widget class="QGroupBox" name="experiments_groupBox">
+     <property name="minimumSize">
+      <size>
+       <width>620</width>
+       <height>0</height>
+      </size>
+     </property>
+     <property name="title">
+      <string>experiments</string>
+     </property>
+     <layout class="QGridLayout" name="experiments_gridLayout" columnstretch="0,1" columnminimumwidth="170,0"/>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="instruments_groupBox">
+     <property name="title">
+      <string>individual instruments</string>
+     </property>
+     <layout class="QGridLayout" name="instruments_gridLayout" columnstretch="0,0,1" columnminimumwidth="170,100,0"/>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="problems_label">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="buttons_horizontalLayout" stretch="0,1,0">
+     <item>
+      <widget class="QPushButton" name="search_pushButton">
+       <property name="toolTip">
+        <string>after connecting an instrument or switching it on</string>
+       </property>
+       <property name="text">
+        <string>search again</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="message_label">
+       <property name="wordWrap">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="start_pushButton">
+       <property name="text">
+        <string>start</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

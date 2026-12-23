@@ -44,7 +44,7 @@ visa_drivers = [driver for driver in instrument_names if driver not in serial_dr
 reply_time_limit = 0.3
 pause_after_line_end = 0.05    # s, see line_end_first in identify
 
-found_instrument = namedtuple('found_instrument', 'name address driver')
+found_instrument = namedtuple('found_instrument', 'name address driver identified')
 
 
 def find_instruments():
@@ -54,7 +54,8 @@ def find_instruments():
 
     Returns
     instruments : list of found_instrument
-        name, address and driver class of each instrument, sorted by name. Use driver(address) to connect to it
+        name, address and driver class of each instrument, sorted by name. Use driver(address) to connect to it.
+        identified is a disconnected driver object, with what it has read, for example the channels of a Keithley
     problems : list of str
         for each address where no instrument was identified, the reason
     """
@@ -87,7 +88,7 @@ def find_instrument(address, drivers):
     for driver in drivers:
         try:
             instrument = identify(driver, address, line_end_first=driver in serial_drivers and len(errors) > 0)
-            return found_instrument(instrument_names[driver].format(instrument), address, driver)
+            return found_instrument(instrument_names[driver].format(instrument), address, driver, instrument)
         except (RuntimeError, OSError, pyvisa.Error) as error:    # OSError: no reply, or any other serial port error
             if 'PermissionError' in str(error) or 'in use' in str(error):    # from pyserial, or visa_instrument
                 return '{}: in use by another program or Python console'.format(address)
