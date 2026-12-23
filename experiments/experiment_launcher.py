@@ -39,12 +39,14 @@ from nanomol.utils.hdf5_viewer import hdf5_viewer
 # menus : names of its drop-down menus, one for each instrument that its window needs
 # window : class of the window, which takes the instruments chosen, in the order of the menus
 # planner_action : name of the window in the experiment planner. None if the planner can't use it
-instrument_line = namedtuple('instrument_line', 'driver menus window planner_action', defaults=[None])
+# recorded_as : name with which all experiments record the instrument if it is ticked, see recorded_instruments in
+#               transistor_experiment. None if they don't
+instrument_line = namedtuple('instrument_line', 'driver menus window planner_action recorded_as', defaults=[None, None])
 instrument_lines = {
     'smu': instrument_line(keithley_2600, ['smu'], keithley_2600_ui, 'smu settings'),
-    'smu as LED driver': instrument_line(keithley_2600, ['LED smu'], keithley_2600_LED_driver_ui),
+    'smu as LED driver': instrument_line(keithley_2600, ['LED smu'], keithley_2600_LED_driver_ui, recorded_as='LED'),
     'multiplexer': instrument_line(arduino_multiplexer_12_12_1, ['multiplexer'], arduino_multiplexer_12_12_1_ui,
-                                   'multiplexer set active pins'),
+                                   'multiplexer set active pins', recorded_as='multiplexer'),
     'shutters': instrument_line(arduino_shutter_controller, ['shutters'], arduino_shutter_controller_ui),
     'XY stages': instrument_line(newport_CONEX_MFA_CC, ['X stage', 'Y stage'], newport_CONEX_MFA_CC_XY_ui),
     'Z stage': instrument_line(optosigma_GSC_01, ['Z stage'], optosigma_GSC_01_ui),
@@ -58,14 +60,17 @@ instrument_lines = {
 experiment_line = namedtuple('experiment_line', 'instruments window planner_action', defaults=[None])
 experiment_lines = {
     'transistor transfer': experiment_line(
-        ['smu'], lambda launcher: transistor_transfer(smu=launcher.connected['smu'], datafile=launcher.datafile),
-        'transfer'),
+        ['smu'], lambda launcher: transistor_transfer(
+            smu=launcher.connected['smu'], datafile=launcher.datafile,
+            recorded_instruments=launcher.recorded_instruments()), 'transfer'),
     'transistor output': experiment_line(
-        ['smu'], lambda launcher: transistor_output(smu=launcher.connected['smu'], datafile=launcher.datafile),
-        'output'),
+        ['smu'], lambda launcher: transistor_output(
+            smu=launcher.connected['smu'], datafile=launcher.datafile,
+            recorded_instruments=launcher.recorded_instruments()), 'output'),
     'current vs time': experiment_line(
-        ['smu'], lambda launcher: current_vs_time(smu=launcher.connected['smu'], datafile=launcher.datafile),
-        'current vs time'),
+        ['smu'], lambda launcher: current_vs_time(
+            smu=launcher.connected['smu'], datafile=launcher.datafile,
+            recorded_instruments=launcher.recorded_instruments()), 'current vs time'),
     'transistor laser scan': experiment_line(
         ['smu', 'XY stages', 'laser', 'shutters'], lambda launcher: transistor_laser_scan(
             stage_X=launcher.connected['X stage'], stage_Y=launcher.connected['Y stage'],
@@ -187,6 +192,11 @@ class experiment_launcher(QtWidgets.QWidget):
         return {name: line for name, line in [*experiment_lines.items(), *instrument_lines.items()]
                 if self.checkBoxes[name].isChecked()}
 
+    def recorded_lines(self):
+        """ {name: line} of the ticked instruments that the experiments record """
+        return {name: line for name, line in self.ticked_lines().items()
+                if isinstance(line, instrument_line) and line.recorded_as is not None}
+
     def used_by_experiments(self):
         """ names of the instrument lines that the ticked experiments use """
         return {name for line in self.ticked_lines().values() if isinstance(line, experiment_line)
@@ -267,6 +277,10 @@ class experiment_launcher(QtWidgets.QWidget):
                     texts.append('{} (choose below)'.format(menu_name))
                 else:
                     texts.append(self.found[address].name)
+        for name, line in self.recorded_lines().items():
+            address = self.menus[line.menus[0]].currentData()
+            instrument_name = 'choose below' if address is None else self.found[address].name
+            texts.append('{} ({})'.format(line.recorded_as, instrument_name))
         return 'uses: ' + ', '.join(texts)
 
     def what_to_do(self):
@@ -335,7 +349,8 @@ class experiment_launcher(QtWidgets.QWidget):
         for name, line in ticked_lines.items():
             if isinstance(line, instrument_line):
                 self.windows[name] = line.window(*[self.connected[menu_name] for menu_name in line.menus])
-            else:
+        for name, line in ticked_lines.items():
+            if isinstance(line, experiment_line):    # after the instruments, because it can record their windows
                 self.experiment_window(name)
         if planner_is_ticked:
             self.windows['wait'] = wait(self.datafile)
@@ -343,6 +358,10 @@ class experiment_launcher(QtWidgets.QWidget):
                        if line.planner_action is not None}
             self.windows['experiment planner'] = experiment_planner(
                 self.datafile, {**actions, 'wait': self.windows['wait']}, instruments=list(self.connected.values()))
+
+    def recorded_instruments(self):
+        """ returns {name with which it is recorded: window} of the instruments that the experiments record """
+        return {line.recorded_as: self.windows[name] for name, line in self.recorded_lines().items()}
 
     def experiment_window(self, name):
         """ returns the window of an experiment, and creates it if it isn't there yet """
