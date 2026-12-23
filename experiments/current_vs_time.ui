@@ -250,46 +250,14 @@
     </layout>
    </item>
    <item>
-    <layout class="QVBoxLayout" name="plot_layout">
-     <item>
-      <widget class="QWidget" name="I_GS_vs_time" native="true">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-         <horstretch>0</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QWidget" name="I_DS_vs_time" native="true">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-         <horstretch>0</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-      </widget>
-     </item>
-    </layout>
+    <layout class="QVBoxLayout" name="plot_layout"/>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="2,8">
-     <item>
-      <widget class="QPushButton" name="reset_plot_widgets_pushbutton">
-       <property name="text">
-        <string>reset plots</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="shutdown_pushbutton">
-       <property name="text">
-        <string>shut down</string>
-       </property>
-      </widget>
-     </item>
-    </layout>
+    <widget class="QPushButton" name="shutdown_pushbutton">
+     <property name="text">
+      <string>shut down</string>
+     </property>
+    </widget>
    </item>
   </layout>
  </widget>

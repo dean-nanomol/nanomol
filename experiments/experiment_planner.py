@@ -69,9 +69,9 @@ settings_hints = {
                   'V_GS_min_transfer', 'V_GS_max_transfer', 'V_GS_step_transfer',
                   'first_point_delay', 'delay_points', 'delay_curves',
                   'sweep_direction', 'sweep_mode', 'curve_direction', 'curve_mode',
-                  'ch_GS', 'ch_DS', 'idle_behaviour', 'live_plotting',
+                  'ch_GS', 'ch_DS', 'idle_behaviour',
                   'description', 'N_measurements'],
-        'hidden': ['save_data'],  # the planner always saves data
+        'hidden': ['save_data', 'log_scale'],  # the planner always saves data
         },
     'transistor_output': {
         'labels': {'V_DS_min_output': 'V_DS min [V]',
@@ -90,10 +90,9 @@ settings_hints = {
                   'V_GS_min_output', 'V_GS_max_output', 'V_GS_step_output',
                   'first_point_delay', 'delay_points', 'delay_curves',
                   'sweep_direction', 'sweep_mode', 'curve_direction', 'curve_mode',
-                  'ch_GS', 'ch_DS', 'live_plotting',
+                  'ch_GS', 'ch_DS',
                   'description', 'N_measurements'],
         'hidden': ['save_data'],
-        'defaults': {'live_plotting': True},
         },
     'current_vs_time': {
         'labels': {'V_GS': 'V_GS [V]',

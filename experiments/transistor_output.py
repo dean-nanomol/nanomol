@@ -11,10 +11,9 @@ import time
 import traceback
 import os
 from PyQt6 import QtWidgets, uic
-from PyQt6.QtCore import pyqtSignal
-import pyqtgraph as pg
 from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
 from nanomol.utils.interactive_ui import interactive_ui
+from nanomol.utils.live_plot import live_plot
 
 class transistor_output(interactive_ui):
     """
@@ -22,13 +21,8 @@ class transistor_output(interactive_ui):
     "sweep" refers to the outer voltage loop, V_GS.
     "curve" refers to the inner voltage loop, V_DS.
     Data can only be saved if an hdf5_datafile object is passed upon object creation.
-    Data plotting and saving can be turned on/off.
+    Data saving can be turned on/off.
     """
-    
-    update_plots_signal = pyqtSignal()
-    # plots can only be modified from the main thread, the measurement thread requests it with these signals
-    clear_plots_signal = pyqtSignal()
-    create_new_plot_lines_signal = pyqtSignal(int, float)
     
     def __init__(self, smu,  datafile=None):
         super().__init__()
@@ -49,12 +43,11 @@ class transistor_output(interactive_ui):
         self.sweep_direction_negative_radioButton.clicked.connect(self.set_sweep_direction)
         self.curve_direction_positive_radioButton.clicked.connect(self.set_curve_direction)
         self.curve_direction_negative_radioButton.clicked.connect(self.set_curve_direction)
-        self.plot_widgets_set_up = False
         self.set_measurement_mode()
-        self.setup_plot_widgets()
-        self.update_plots_signal.connect(self.update_plots)
-        self.clear_plots_signal.connect(self.clear_plots)
-        self.create_new_plot_lines_signal.connect(self.create_new_plot_lines)
+        voltage_label = 'V_{} [V]'.format(self.V2_label)
+        self.live_plot = live_plot([(voltage_label, 'I_{} [A]'.format(self.V2_label)),
+                                    (voltage_label, 'I_{} [A]'.format(self.V1_label))])
+        self.plot_layout.addWidget(self.live_plot)
         self.set_sweep_direction()  # sweep is the external loop, V1
         self.set_sweep_loop()
         self.set_curve_direction()  # curve is the internal loop, V2
@@ -100,11 +93,10 @@ class transistor_output(interactive_ui):
         error = None
         try:
             self.configure_measurement()
-            self.clear_plots_signal.emit()
+            self.live_plot.clear(number_of_curves=self.V1.size * self.N_measurements)
             # set channels to start from first point when output is turned on
             self.V1_active = self.V1[0]
             self.smu.source_voltage(self.V1_ch, self.V1_active)
-            self.color_index = 0
             self.smu.output_on(self.V1_ch)
             for self.measurement_counter in range(self.N_measurements):
                 for self.V1_active in self.V1:
@@ -116,10 +108,7 @@ class transistor_output(interactive_ui):
                     self.smu.source_voltage(self.V1_ch, self.V1_active)
                     self.V2_active = self.V2[0]
                     self.smu.source_voltage(self.V2_ch, self.V2_active)
-                    # prepare new plot line for upcoming data
-                    if self.live_plotting_checkBox.isChecked():
-                        self.create_new_plot_lines_signal.emit(self.color_index, float(self.V1_active))
-                    self.color_index += 1
+                    self.live_plot.new_curve('V_{}={:g}'.format(self.V1_label, self.V1_active))
                     self.smu.output_on(self.V2_ch)
                     if self.first_point_delay != 0:
                         time.sleep(self.first_point_delay)
@@ -137,8 +126,7 @@ class transistor_output(interactive_ui):
                         self.data[self.dataset_labels['calculated_V2']].append(self.V2_active)
                         self.data[self.dataset_labels['compliance_V1']].append(compliance_V1)
                         self.data[self.dataset_labels['compliance_V2']].append(compliance_V2)
-                        if self.live_plotting_checkBox.isChecked():
-                            self.update_plots_signal.emit()
+                        self.live_plot.new_point((measured_V2, measured_I2), (measured_V2, measured_I1))
                         if not self.measurement_is_running:
                             break
                         if self.delay_points != 0:
@@ -269,8 +257,6 @@ class transistor_output(interactive_ui):
     def set_measurement_mode(self):
         self.measurement_mode = 'output'
         self.V1_label, self.V2_label = 'GS', 'DS'
-        if self.plot_widgets_set_up:
-            self.set_plot_labels()
             
     def set_sweep_direction(self):
         if self.sweep_direction_positive_radioButton.isChecked():
@@ -296,59 +282,6 @@ class transistor_output(interactive_ui):
         elif self.curve_loop_radioButton.isChecked():
             self.curve_loop = True
         
-    def setup_plot_widgets(self):
-        # plots occasionally freeze, use this to reset
-        self.plot_layout.removeWidget(self.I1_vs_V2)
-        self.plot_layout.removeWidget(self.I2_vs_V2)
-        self.I1_vs_V2.deleteLater()
-        self.I2_vs_V2.deleteLater()
-        self.I1_vs_V2 = None
-        self.I2_vs_V2 = None
-        self.I2_vs_V2 = pg.PlotWidget()
-        self.I1_vs_V2 = pg.PlotWidget()
-        self.plot_layout.addWidget(self.I2_vs_V2)
-        self.plot_layout.addWidget(self.I1_vs_V2)
-        self.I2_vs_V2.setBackground('w')
-        self.I1_vs_V2.setBackground('w')
-        self.plot_widgets_set_up = True
-        self.set_plot_labels()
-        
-    def clear_plots(self):
-        self.I2_vs_V2.clear()
-        self.I1_vs_V2.clear()
-    
-    def set_plot_labels(self):
-        # setting labels when measurement thread is already running seems to crash the program
-        # likely because Qt objects can't be accessed from a thread other than where they were created
-        self.I2_vs_V2.setLabel('bottom', 'V_{} [V]'.format(self.V2_label) )
-        self.I2_vs_V2.setLabel('left', 'I_{} [A]'.format(self.V2_label) )
-        self.I1_vs_V2.setLabel('bottom', 'V_{} [V]'.format(self.V2_label) )
-        self.I1_vs_V2.setLabel('left', 'I_{} [A]'.format(self.V1_label) )
-        self.I2_vs_V2.addLegend()
-        self.I1_vs_V2.addLegend()
-        
-    def create_new_plot_lines(self, color_index, V1_active):
-        """
-        color_index : int
-            index of the new curve, sets the line color
-        V1_active : float
-            sweep voltage of the new curve, shown in the legend
-        """
-        color = pg.intColor(color_index, hues=self.V1.size*self.N_measurements)
-        pen = pg.mkPen(color=color)
-        self.I2_vs_V2_line = self.I2_vs_V2.plot(self.data[self.dataset_labels['measured_V2']],
-                                                self.data[self.dataset_labels['measured_I2']],
-                                                pen=pen, name='V_{}={}'.format(self.V1_label, V1_active) )
-        self.I1_vs_V2_line = self.I1_vs_V2.plot(self.data[self.dataset_labels['measured_V2']],
-                                                self.data[self.dataset_labels['measured_I1']],
-                                                pen=pen, name='V_{}={}'.format(self.V1_label, V1_active) )
-        
-    def update_plots(self):
-        self.I2_vs_V2_line.setData(self.data[self.dataset_labels['measured_V2']],
-                                   self.data[self.dataset_labels['measured_I2']] )
-        self.I1_vs_V2_line.setData(self.data[self.dataset_labels['measured_V2']],
-                                   self.data[self.dataset_labels['measured_I1']] )
-    
     def shutdown(self):
         self.datafile.close()
         self.smu.close()

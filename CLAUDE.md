@@ -34,7 +34,8 @@ run from Spyder on Windows lab PCs.
   with a `_ui` window. `instruments/arduino/`: Arduino sketches, one folder per sketch.
 - `experiments/`: measurement windows and their launch blocks (`__main__`), launcher scripts, and
   `experiment_planner.py`, which runs sequences of actions.
-- `utils/`: HDF5 datafile and viewer, `interactive_ui`. `analysis/`: data analysis.
+- `utils/`: HDF5 datafile and viewer, `interactive_ui`, `live_plot` (plots of all experiments).
+  `analysis/`: data analysis.
 - Qt: PyQt6.
 - Imports use the `nanomol.` prefix: the repo folder must be named `nanomol`, with its parent folder on the Python path.
 - Packages come from Anaconda: install with `conda` where possible, `pip` only if a package isn't available there.

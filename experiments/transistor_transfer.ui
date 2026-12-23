@@ -693,15 +693,12 @@
    <item>
     <layout class="QGridLayout" name="gridLayout_2">
      <item row="1" column="0">
-      <widget class="QCheckBox" name="live_plotting_checkBox">
-       <property name="layoutDirection">
-        <enum>Qt::LeftToRight</enum>
+      <widget class="QCheckBox" name="log_scale_checkBox">
+       <property name="toolTip">
+        <string>Plots the absolute value of the currents on a logarithmic scale. The saved data stays the same.</string>
        </property>
        <property name="text">
-        <string>live plotting</string>
-       </property>
-       <property name="checked">
-        <bool>true</bool>
+        <string>log scale</string>
        </property>
       </widget>
      </item>
@@ -759,28 +756,7 @@
     </layout>
    </item>
    <item>
-    <layout class="QGridLayout" name="plot_layout" columnstretch="0">
-     <item row="1" column="0">
-      <widget class="QWidget" name="I1_vs_V2" native="true">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="MinimumExpanding" vsizetype="MinimumExpanding">
-         <horstretch>0</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-      </widget>
-     </item>
-     <item row="0" column="0">
-      <widget class="QWidget" name="I2_vs_V2" native="true">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="MinimumExpanding" vsizetype="MinimumExpanding">
-         <horstretch>0</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-      </widget>
-     </item>
-    </layout>
+    <layout class="QVBoxLayout" name="plot_layout"/>
    </item>
   </layout>
  </widget>
