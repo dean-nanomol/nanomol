@@ -119,7 +119,7 @@ class thorlabs_MCLS1_ui(interactive_ui):
     def __init__(self, MCLS1):
         super().__init__()
         self.MCLS1 = MCLS1
-        ui_file_path = os.path.join(os.path.dirname(__file__), 'throlabs_MCSL1.ui')
+        ui_file_path = os.path.join(os.path.dirname(__file__), 'thorlabs_MCLS1.ui')
         uic.loadUi(ui_file_path, self)
         self.connect_widgets_by_name()
         self.system_enable_checkBox.stateChanged.connect(self.system_enable)

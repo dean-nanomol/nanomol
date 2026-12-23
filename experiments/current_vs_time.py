@@ -5,7 +5,6 @@ Created on Mon Sep  4 17:50:35 2023
 @author: deankos
 """
 
-import numpy as np
 import threading
 import time
 import traceback
@@ -22,8 +21,10 @@ class current_vs_time(interactive_ui):
     """
     Class to measure transistor output over time. Set V_GS and V_DS and start measurement.
     Measurements always record time and measured V and I values for both channels.
-    Run measurement until the time limit, or set time limit to -1 to run indefinitely.
+    The measurement ends after the duration set, or runs until stopped if the duration is -1.
     """
+
+    measurement_type = 'current_vs_time'
     
     def __init__(self, datafile, smu):
         super().__init__()
@@ -67,7 +68,7 @@ class current_vs_time(interactive_ui):
             
     def run_measurement(self):
         # used by end_measurement() to know which outputs to turn off and whether there is data to save
-        self.channels_in_use = [self.ch_GS, self.ch_DS]
+        self.channels_in_use = [self.GS_channel, self.DS_channel]
         self.unsaved_data = False
         error = None
         try:
@@ -75,32 +76,32 @@ class current_vs_time(interactive_ui):
             self.configure_measurement()
             self.unsaved_data = True
             self.live_plot.new_curve()
-            self.smu.source_voltage(self.ch_GS, self.V_GS)
-            self.smu.source_voltage(self.ch_DS, self.V_DS)
+            self.smu.source_voltage(self.GS_channel, self.V_GS)
+            self.smu.source_voltage(self.DS_channel, self.V_DS)
             active_V_GS = self.V_GS
             active_V_DS = self.V_DS
             # monotonic clock: not affected by a clock adjustment during a long measurement
             t0 = time.monotonic()
             t = 0
-            self.smu.output_on(self.ch_GS)
-            self.smu.output_on(self.ch_DS)
+            self.smu.output_on(self.GS_channel)
+            self.smu.output_on(self.DS_channel)
             while self.measurement_is_running:
-                if t > self.t_limit:
+                if self.duration != -1 and t > self.duration:
                     self.measurement_is_running = False
                 if self.V_GS != active_V_GS:
                     # set voltage only if changed
-                    self.smu.source_voltage(self.ch_GS, self.V_GS)
+                    self.smu.source_voltage(self.GS_channel, self.V_GS)
                 if self.V_DS != active_V_DS:
-                    self.smu.source_voltage(self.ch_DS, self.V_DS)
+                    self.smu.source_voltage(self.DS_channel, self.V_DS)
                 # timestamp before the reads, so that it refers to the moment the value was asked for
                 t = time.monotonic() - t0
-                measured_I_GS, measured_V_GS, _ = self.smu.measure(self.ch_GS)
-                measured_I_DS, measured_V_DS, _ = self.smu.measure(self.ch_DS)
+                measured_I_GS, measured_V_GS, _ = self.smu.measure(self.GS_channel)
+                measured_I_DS, measured_V_DS, _ = self.smu.measure(self.DS_channel)
                 self.data.append('time', t)
-                self.data.append('V_GS', measured_V_GS)
-                self.data.append('I_GS', measured_I_GS)
-                self.data.append('V_DS', measured_V_DS)
-                self.data.append('I_DS', measured_I_DS)
+                self.data.append('measured_V_GS', measured_V_GS)
+                self.data.append('measured_I_GS', measured_I_GS)
+                self.data.append('measured_V_DS', measured_V_DS)
+                self.data.append('measured_I_DS', measured_I_DS)
                 self.live_plot.new_point((t, measured_I_GS), (t, measured_I_DS))
         except BaseException as exception:
             error = exception
@@ -141,13 +142,11 @@ class current_vs_time(interactive_ui):
         
     def configure_measurement(self):
         self.initialise_datasets()
-        if self.t_limit == -1:
-            self.t_limit = np.inf
-        self.timestamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time()) )
+        self.timestamp = self.datafile.timestamp()
         
     def initialise_datasets(self):
         # numpy arrays that grow geometrically: appending a point does not reallocate
-        self.data = growable_buffer(['time', 'V_GS', 'I_GS', 'V_DS', 'I_DS'])
+        self.data = growable_buffer(['time', 'measured_V_GS', 'measured_I_GS', 'measured_V_DS', 'measured_I_DS'])
         
     def save_data(self, error=None):
         """
@@ -158,10 +157,10 @@ class current_vs_time(interactive_ui):
         """
         active_group = self.datafile.get_unique_group_name(self.data_path, basename=self.description, max_N=100)
         self.active_group =  self.data_path.create_group(active_group)
-        self.active_group.attrs.create('description', self.description)
+        self.active_group.attrs.create('measurement_type', self.measurement_type)
         self.active_group.attrs.create('timestamp', self.timestamp)
-        self.active_group.attrs.create('channel_GS', self.ch_GS)
-        self.active_group.attrs.create('channel_DS', self.ch_DS)
+        for key, value in self.get_settings().items():
+            self.active_group.attrs.create(key, value)
         if error is not None:
             self.active_group.attrs.create('error', ''.join(traceback.format_exception(type(error), error, error.__traceback__)))
         for dataset_name, data in self.data.items():

@@ -60,6 +60,10 @@ class interactive_ui(QtWidgets.QWidget):
             attr_value = sending_widget.currentText()
         setattr(self, attr_name, attr_value)
 
+    def get_settings(self):
+        """ returns the attributes connected to widgets, as {attribute name: value} """
+        return {attr_name: getattr(self, attr_name) for attr_name in self.connected_widgets.values()}
+
     def show_message(self, text):
         """
         Shows text, for example an error, in the message_label of the window, or hides the label if text is ''. Qt

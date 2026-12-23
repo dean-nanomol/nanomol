@@ -53,56 +53,56 @@ from PyQt6.QtGui import QFont
 #            the actions of the same type already run.
 settings_hints = {
     'transistor_transfer': {
-        'labels': {'V_DS_min_transfer': 'V_DS min [V]',
-                   'V_DS_max_transfer': 'V_DS max [V]',
-                   'V_DS_step_transfer': 'V_DS step [V]',
-                   'V_GS_min_transfer': 'V_GS min [V]',
-                   'V_GS_max_transfer': 'V_GS max [V]',
-                   'V_GS_step_transfer': 'V_GS step [V]',
-                   'first_point_delay': 'delay first point [s]',
-                   'delay_points': 'delay points [s]',
-                   'delay_curves': 'delay curves [s]',
-                   'ch_GS': 'GS channel',
-                   'ch_DS': 'DS channel',
+        'labels': {'V_DS_min': 'V_DS min [V]',
+                   'V_DS_max': 'V_DS max [V]',
+                   'V_DS_step': 'V_DS step [V]',
+                   'V_GS_min': 'V_GS min [V]',
+                   'V_GS_max': 'V_GS max [V]',
+                   'V_GS_step': 'V_GS step [V]',
+                   'wait_before_first_point': 'wait before first point [s]',
+                   'delay_points': 'delay between points [s]',
+                   'delay_between_curves': 'delay between curves [s]',
+                   'GS_channel': 'GS channel',
+                   'DS_channel': 'DS channel',
                    'N_measurements': 'number of transfers'},
-        'order': ['V_DS_min_transfer', 'V_DS_max_transfer', 'V_DS_step_transfer',
-                  'V_GS_min_transfer', 'V_GS_max_transfer', 'V_GS_step_transfer',
-                  'first_point_delay', 'delay_points', 'delay_curves',
+        'order': ['V_DS_min', 'V_DS_max', 'V_DS_step',
+                  'V_GS_min', 'V_GS_max', 'V_GS_step',
+                  'wait_before_first_point', 'delay_points', 'delay_between_curves',
                   'sweep_direction', 'sweep_mode', 'curve_direction', 'curve_mode',
-                  'ch_GS', 'ch_DS', 'idle_behaviour',
+                  'GS_channel', 'DS_channel', 'idle_behaviour',
                   'description', 'N_measurements'],
         'hidden': ['save_data', 'log_scale'],  # the planner always saves data
         },
     'transistor_output': {
-        'labels': {'V_DS_min_output': 'V_DS min [V]',
-                   'V_DS_max_output': 'V_DS max [V]',
-                   'V_DS_step_output': 'V_DS step [V]',
-                   'V_GS_min_output': 'V_GS min [V]',
-                   'V_GS_max_output': 'V_GS max [V]',
-                   'V_GS_step_output': 'V_GS step [V]',
-                   'first_point_delay': 'delay first point [s]',
-                   'delay_points': 'delay points [s]',
-                   'delay_curves': 'delay curves [s]',
-                   'ch_GS': 'GS channel',
-                   'ch_DS': 'DS channel',
+        'labels': {'V_DS_min': 'V_DS min [V]',
+                   'V_DS_max': 'V_DS max [V]',
+                   'V_DS_step': 'V_DS step [V]',
+                   'V_GS_min': 'V_GS min [V]',
+                   'V_GS_max': 'V_GS max [V]',
+                   'V_GS_step': 'V_GS step [V]',
+                   'wait_before_first_point': 'wait before first point [s]',
+                   'delay_points': 'delay between points [s]',
+                   'delay_between_curves': 'delay between curves [s]',
+                   'GS_channel': 'GS channel',
+                   'DS_channel': 'DS channel',
                    'N_measurements': 'number of outputs'},
-        'order': ['V_DS_min_output', 'V_DS_max_output', 'V_DS_step_output',
-                  'V_GS_min_output', 'V_GS_max_output', 'V_GS_step_output',
-                  'first_point_delay', 'delay_points', 'delay_curves',
+        'order': ['V_DS_min', 'V_DS_max', 'V_DS_step',
+                  'V_GS_min', 'V_GS_max', 'V_GS_step',
+                  'wait_before_first_point', 'delay_points', 'delay_between_curves',
                   'sweep_direction', 'sweep_mode', 'curve_direction', 'curve_mode',
-                  'ch_GS', 'ch_DS',
+                  'GS_channel', 'DS_channel',
                   'description', 'N_measurements'],
         'hidden': ['save_data'],
         },
     'current_vs_time': {
         'labels': {'V_GS': 'V_GS [V]',
                    'V_DS': 'V_DS [V]',
-                   't_limit': 'duration [s] (-1: until skipped)',
-                   'ch_GS': 'GS channel',
-                   'ch_DS': 'DS channel'},
-        'order': ['V_GS', 'V_DS', 't_limit', 'ch_GS', 'ch_DS', 'description'],
-        # in the experiment window the default time limit is -1, which runs until stopped manually
-        'defaults': {'t_limit': 60.0},
+                   'duration': 'duration [s] (-1: until skipped)',
+                   'GS_channel': 'GS channel',
+                   'DS_channel': 'DS channel'},
+        'order': ['V_GS', 'V_DS', 'duration', 'GS_channel', 'DS_channel', 'description'],
+        # in the experiment window the default duration is -1, which runs until stopped manually
+        'defaults': {'duration': 60.0},
         },
     'wait': {
         'labels': {'wait_time': 'wait time [s] (-1: until skipped)'},
@@ -147,6 +147,10 @@ class experiment_setting():
             return widget_name_parsed[0]
         return widget_name
 
+    def option_value(self, radiobutton):
+        """ value that a radio button stands for: curve_mode_loop_radioButton of the setting curve_mode -> loop """
+        return self.strip_widget_type(radiobutton.objectName()).removeprefix(self.name + '_')
+
     def get_value(self):
         """ read the current value from the experiment window """
         widget = self.widgets[0]
@@ -161,8 +165,8 @@ class experiment_setting():
         elif self.kind == 'option':
             for radiobutton in self.widgets:
                 if radiobutton.isChecked():
-                    return self.strip_widget_type(radiobutton.objectName())
-            return self.strip_widget_type(self.widgets[0].objectName())
+                    return self.option_value(radiobutton)
+            return self.option_value(self.widgets[0])
 
     def set_value(self, value):
         """ write a value to the experiment window, as if the user had changed the widget """
@@ -177,7 +181,7 @@ class experiment_setting():
             widget.setChecked(value)
         elif self.kind == 'option':
             for radiobutton in self.widgets:
-                if self.strip_widget_type(radiobutton.objectName()) == value:
+                if self.option_value(radiobutton) == value:
                     radiobutton.setChecked(True)
                     # experiments update their attributes when a radiobutton is clicked
                     radiobutton.clicked.emit(True)
@@ -215,7 +219,7 @@ class experiment_setting():
         elif self.kind == 'option':
             editor = QtWidgets.QComboBox()
             for radiobutton in self.widgets:
-                editor.addItem(radiobutton.text(), self.strip_widget_type(radiobutton.objectName()))
+                editor.addItem(radiobutton.text(), self.option_value(radiobutton))
         if self.kind in ['float', 'int', 'choice', 'option']:
             # do not change values by accident when scrolling the table with the mouse wheel
             editor.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -371,7 +375,7 @@ def keithley_settings(window):
 
 
 def default_label(name):
-    """ first_point_delay -> 'first point delay', V_GS_min -> 'V_GS min' """
+    """ delay_between_curves -> 'delay between curves', V_GS_min -> 'V_GS min' """
     label = name.replace('_', ' ')
     return re.sub(r'\b([VI]) (?=[A-Z])', r'\1_', label)
 

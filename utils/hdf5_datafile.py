@@ -7,7 +7,6 @@ Created on Thu Jun 15 10:24:22 2023
 
 import numpy as np
 import h5py
-import time
 import datetime
 from tkinter import Tk, filedialog
 
@@ -98,9 +97,9 @@ class hdf5_datafile(h5py.File):
         """
         Returns
         timestamp : str
-            timestamp with date and time down to seconds
+            local date and time down to seconds, with the difference from UTC, e.g. '2026-12-23 14:04:36+01:00'
         """
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time()) )
+        return datetime.datetime.now().astimezone().isoformat(sep=' ', timespec='seconds')
 
 
 if __name__ == '__main__' :

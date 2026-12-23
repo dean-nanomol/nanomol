@@ -223,9 +223,9 @@ class transistor_laser_scan(interactive_ui):
         laser_attrs = {}
         laser_attrs['enabled_channels'] = self.MCLS1.status
         laser_attrs['active_channel'] = self.MCLS1.channel
-        laser_attrs['power'] = self.MCLS1.power
-        laser_attrs['current'] = self.MCLS1.current
-        laser_attrs['temperature'] = self.MCLS1.temperature
+        laser_attrs['laser_power_mW'] = self.MCLS1.power
+        laser_attrs['laser_current_mA'] = self.MCLS1.current
+        laser_attrs['laser_temperature_C'] = self.MCLS1.temperature
         for attr, value in laser_attrs.items():
             data_group.attrs.create(attr, value)
         

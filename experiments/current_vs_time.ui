@@ -26,7 +26,7 @@
      <item>
       <widget class="QLineEdit" name="description_lineEdit">
        <property name="text">
-        <string>description</string>
+        <string>current_vs_time</string>
        </property>
       </widget>
      </item>
@@ -42,7 +42,7 @@
       </widget>
      </item>
      <item>
-      <widget class="QComboBox" name="ch_GS_comboBox">
+      <widget class="QComboBox" name="GS_channel_comboBox">
        <property name="currentIndex">
         <number>1</number>
        </property>
@@ -82,7 +82,7 @@
       </widget>
      </item>
      <item>
-      <widget class="QComboBox" name="ch_DS_comboBox">
+      <widget class="QComboBox" name="DS_channel_comboBox">
        <property name="currentIndex">
         <number>0</number>
        </property>
@@ -193,17 +193,17 @@
      <item>
       <widget class="QLabel" name="label_3">
        <property name="toolTip">
-        <string>set to -1 to run indefinitely</string>
+        <string>set to -1 to run until stopped</string>
        </property>
        <property name="text">
-        <string>time limit [s]</string>
+        <string>duration [s]</string>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QDoubleSpinBox" name="t_limit_doubleSpinBox">
+      <widget class="QDoubleSpinBox" name="duration_doubleSpinBox">
        <property name="toolTip">
-        <string>set to -1 to run indefinitely</string>
+        <string>set to -1 to run until stopped</string>
        </property>
        <property name="minimum">
         <double>-1.000000000000000</double>

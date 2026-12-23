@@ -23,6 +23,9 @@ class transistor_output(interactive_ui):
     Data can only be saved if an hdf5_datafile object is passed upon object creation.
     Data saving can be turned on/off.
     """
+
+    measurement_type = 'output'
+    V1_label, V2_label = 'GS', 'DS'     # outer and inner voltage loop
     
     def __init__(self, smu,  datafile=None):
         super().__init__()
@@ -35,23 +38,22 @@ class transistor_output(interactive_ui):
         self.connect_widgets_by_name()
         self.start_pushbutton.clicked.connect(self.start_measurement)
         self.stop_pushbutton.clicked.connect(self.stop_measurement)
-        self.sweep_one_way_radioButton.clicked.connect(self.set_sweep_loop)
-        self.sweep_loop_radioButton.clicked.connect(self.set_sweep_loop)
-        self.curve_one_way_radioButton.clicked.connect(self.set_curve_loop)
-        self.curve_loop_radioButton.clicked.connect(self.set_curve_loop)
+        self.sweep_mode_one_way_radioButton.clicked.connect(self.set_sweep_mode)
+        self.sweep_mode_loop_radioButton.clicked.connect(self.set_sweep_mode)
+        self.curve_mode_one_way_radioButton.clicked.connect(self.set_curve_mode)
+        self.curve_mode_loop_radioButton.clicked.connect(self.set_curve_mode)
         self.sweep_direction_positive_radioButton.clicked.connect(self.set_sweep_direction)
         self.sweep_direction_negative_radioButton.clicked.connect(self.set_sweep_direction)
         self.curve_direction_positive_radioButton.clicked.connect(self.set_curve_direction)
         self.curve_direction_negative_radioButton.clicked.connect(self.set_curve_direction)
-        self.set_measurement_mode()
         voltage_label = 'V_{} [V]'.format(self.V2_label)
         self.live_plot = live_plot([(voltage_label, 'I_{} [A]'.format(self.V2_label)),
                                     (voltage_label, 'I_{} [A]'.format(self.V1_label))])
         self.plot_layout.addWidget(self.live_plot)
         self.set_sweep_direction()  # sweep is the external loop, V1
-        self.set_sweep_loop()
+        self.set_sweep_mode()
         self.set_curve_direction()  # curve is the internal loop, V2
-        self.set_curve_loop()
+        self.set_curve_mode()
         self.measurement_is_running = False  # flag to start and stop a measurement
     
     def start_measurement(self, *args, datafile=None, path=None):
@@ -87,7 +89,7 @@ class transistor_output(interactive_ui):
             
     def run_measurement(self):
         # used by end_measurement() to know which outputs to turn off and which data to save
-        self.channels_in_use = [self.ch_GS, self.ch_DS]
+        self.channels_in_use = [self.GS_channel, self.DS_channel]
         self.active_sweep_group = None
         self.unsaved_data = False  # True while a curve is measured and not yet saved
         error = None
@@ -110,8 +112,8 @@ class transistor_output(interactive_ui):
                     self.smu.source_voltage(self.V2_ch, self.V2_active)
                     self.live_plot.new_curve('V_{}={:g}'.format(self.V1_label, self.V1_active))
                     self.smu.output_on(self.V2_ch)
-                    if self.first_point_delay != 0:
-                        time.sleep(self.first_point_delay)
+                    if self.wait_before_first_point != 0:
+                        time.sleep(self.wait_before_first_point)
                     t0 = time.time()
                     for self.V2_active in self.V2:
                         self.smu.source_voltage(self.V2_ch, self.V2_active)
@@ -138,8 +140,8 @@ class transistor_output(interactive_ui):
                         self.save_data()
                     if not self.measurement_is_running:
                         break
-                    if self.delay_curves != 0:
-                        time.sleep(self.delay_curves)
+                    if self.delay_between_curves != 0:
+                        time.sleep(self.delay_between_curves)
                 if not self.measurement_is_running:
                     break
         except BaseException as exception:
@@ -194,9 +196,9 @@ class transistor_output(interactive_ui):
         """
         Define voltages to apply, save instrument settings and basic attributes.
         """
-        self.V1_ch, self.V2_ch = self.ch_GS, self.ch_DS
-        self.V1 = np.arange(self.V_GS_min_output, self.V_GS_max_output + self.V_GS_step_output, self.V_GS_step_output)
-        self.V2 = np.arange(self.V_DS_min_output, self.V_DS_max_output + self.V_DS_step_output, self.V_DS_step_output)
+        self.V1_ch, self.V2_ch = self.GS_channel, self.DS_channel
+        self.V1 = np.arange(self.V_GS_min, self.V_GS_max + self.V_GS_step, self.V_GS_step)
+        self.V2 = np.arange(self.V_DS_min, self.V_DS_max + self.V_DS_step, self.V_DS_step)
         self.dataset_labels = {
             'time' : 'time',
             'measured_V1' : 'measured_V_{}'.format(self.V1_label),
@@ -207,13 +209,13 @@ class transistor_output(interactive_ui):
             'calculated_V2' : 'calculated_V_{}'.format(self.V2_label),
             'compliance_V1' : 'compliance_V_{}'.format(self.V1_label),
             'compliance_V2' : 'compliance_V_{}'.format(self.V2_label) }
-        if self.sweep_direction == -1:
+        if self.sweep_direction == 'negative':
             self.V1 = np.flip(self.V1)
-        if self.sweep_loop:
+        if self.sweep_mode == 'loop':
             self.V1 = np.append(self.V1, np.flip(self.V1) )
-        if self.curve_direction == -1:
+        if self.curve_direction == 'negative':
             self.V2 = np.flip(self.V2)
-        if self.curve_loop:
+        if self.curve_mode == 'loop':
             self.V2 = np.append(self.V2, np.flip(self.V2) )
         # save measurement settings and attributes
         if self.data_path is not None:
@@ -226,22 +228,21 @@ class transistor_output(interactive_ui):
             self.data[label] = []
             
     def save_sweep_attrs(self):
-        active_sweep_name = self.datafile.get_unique_group_name(self.data_path, basename='sweep', max_N=1000)
+        active_sweep_name = self.datafile.get_unique_group_name(self.data_path, basename=self.description, max_N=1000)
         self.active_sweep_group =  self.data_path.create_group(active_sweep_name)
-        self.active_sweep_group.attrs.create('description', self.description)
-        self.active_sweep_group.attrs.create('measurement_mode', self.measurement_mode)
-        self.active_sweep_group.attrs.create('GS_channel', self.ch_GS)
-        self.active_sweep_group.attrs.create('DS_channel', self.ch_DS)
+        self.active_sweep_group.attrs.create('measurement_type', self.measurement_type)
+        for key, value in self.get_settings().items():
+            self.active_sweep_group.attrs.create(key, value)
+        for key in ('sweep_direction', 'sweep_mode', 'curve_direction', 'curve_mode'):
+            self.active_sweep_group.attrs.create(key, getattr(self, key))
         for key, value in self.smu.get_settings().items():
             self.active_sweep_group.attrs.create('keithley_{}'.format(key), value)
-        timestamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time()) )
-        self.active_sweep_group.attrs.create('timestamp', timestamp )
+        self.active_sweep_group.attrs.create('timestamp', self.datafile.timestamp())
     
     def save_curve_attrs(self):
         active_curve_name = self.datafile.get_unique_group_name(self.active_sweep_group, basename='curve')
         self.active_curve_group = self.active_sweep_group.create_group(active_curve_name)
-        timestamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time()) )
-        self.active_curve_group.attrs.create('timestamp', timestamp )
+        self.active_curve_group.attrs.create('timestamp', self.datafile.timestamp())
         self.active_curve_group.attrs.create('V_{}'.format(self.V1_label), data=self.V1_active)
         self.active_curve_group.attrs.create('measurement_counter', data=self.measurement_counter)
         
@@ -254,33 +255,29 @@ class transistor_output(interactive_ui):
             self.active_curve_group.create_dataset(dataset_name, data=np.array(data) )
         self.data_path.file.flush()
     
-    def set_measurement_mode(self):
-        self.measurement_mode = 'output'
-        self.V1_label, self.V2_label = 'GS', 'DS'
-            
     def set_sweep_direction(self):
         if self.sweep_direction_positive_radioButton.isChecked():
-            self.sweep_direction = 1
+            self.sweep_direction = 'positive'
         elif self.sweep_direction_negative_radioButton.isChecked():
-            self.sweep_direction = -1
+            self.sweep_direction = 'negative'
     
-    def set_sweep_loop(self):
-        if self.sweep_one_way_radioButton.isChecked():
-            self.sweep_loop = False
-        elif self.sweep_loop_radioButton.isChecked():
-            self.sweep_loop = True
+    def set_sweep_mode(self):
+        if self.sweep_mode_one_way_radioButton.isChecked():
+            self.sweep_mode = 'one_way'
+        elif self.sweep_mode_loop_radioButton.isChecked():
+            self.sweep_mode = 'loop'
     
     def set_curve_direction(self):
         if self.curve_direction_positive_radioButton.isChecked():
-            self.curve_direction = 1
+            self.curve_direction = 'positive'
         elif self.curve_direction_negative_radioButton.isChecked():
-            self.curve_direction = -1
+            self.curve_direction = 'negative'
     
-    def set_curve_loop(self):
-        if self.curve_one_way_radioButton.isChecked():
-            self.curve_loop = False
-        elif self.curve_loop_radioButton.isChecked():
-            self.curve_loop = True
+    def set_curve_mode(self):
+        if self.curve_mode_one_way_radioButton.isChecked():
+            self.curve_mode = 'one_way'
+        elif self.curve_mode_loop_radioButton.isChecked():
+            self.curve_mode = 'loop'
         
     def shutdown(self):
         self.datafile.close()
