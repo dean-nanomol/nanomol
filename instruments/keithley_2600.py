@@ -301,8 +301,9 @@ class keithley_2600(visa_instrument):
             smallest range in A that 'auto' may use. 1e-7 is more accurate below 100 nA, but needs a longer wait after
             each change of voltage, 50 ms or more
         """
-        if current_range == 'auto':
-            self.write('smu{}.measure.lowrangei = {}'.format(ch, lowest_range))
+        # in the A models and the 2601 it also limits a fixed range, although the manual says that only 'auto' uses it
+        self.write('smu{}.measure.lowrangei = {}'.format(
+            ch, lowest_range if current_range == 'auto' else min(lowest_range, current_range)))
         self.set_range(ch, 'measure', 'i', current_range)
 
     def set_range(self, ch, action, quantity, value):
