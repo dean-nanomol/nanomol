@@ -68,7 +68,6 @@ class current_vs_time(transistor_experiment):
         self.smu.output_on(self.channels_in_use)
         self.start_points()
         last_save_time = self.first_point_time
-        number_of_points = 0
         while self.measurement_is_running:
             now = time.perf_counter()
             end_time = self.first_point_time + self.expected_duration()
@@ -76,7 +75,7 @@ class current_vs_time(transistor_experiment):
             if now >= end_time:
                 break
             # all points follow a clock: after a slow one, the next ones catch up
-            waiting_time = min(self.first_point_time + number_of_points * self.time_per_point, end_time) - now
+            waiting_time = min(self.first_point_time + self.number_of_points * self.time_per_point, end_time) - now
             if waiting_time > 0:
                 # in short steps, to react quickly to the stop button and to a new duration
                 time.sleep(min(waiting_time, self.check_interval))
@@ -89,7 +88,6 @@ class current_vs_time(transistor_experiment):
                 else:
                     voltages = requested_voltages
             readings = self.measure_point(voltages)
-            number_of_points += 1
             point_time = self.data['time'][-1]
             I_GS, _ = readings.get('GS', (math.nan, math.nan))
             I_DS, _ = readings['DS']

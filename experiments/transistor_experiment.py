@@ -54,6 +54,10 @@ class transistor_experiment(experiment):
         # the LED is measured at the same time as the rest, so it only adds the time of its commands
         return minimum if self.LED is None else minimum + self.LED.smu.measure_point_overhead
 
+    def planned_time_per_point(self):
+        """ in s, 0 if the points follow each other as fast as possible """
+        return max(self.time_per_point, self.minimum_time_per_point()) if self.time_per_point > 0 else 0
+
     def show_minimum_time_per_point(self):
         """ in red if time_per_point is below it: the measurement then takes the minimum """
         minimum = round(self.minimum_time_per_point(), 3)
@@ -75,7 +79,7 @@ class transistor_experiment(experiment):
                                   for setting, value in window.get_settings().items()})
         if self.LED is not None:
             self.LED.stop_pulses()      # until the first point
-            on_time, off_time = self.LED.get_pulse_times(self.time_per_point)
+            on_time, off_time = self.LED.get_pulse_times(self.planned_time_per_point())
             is_rounded = abs(on_time - self.LED.pulse_on_time) + abs(off_time - self.LED.pulse_off_time) > 1e-6
             if self.LED.light == 'pulses' and is_rounded:
                 self.add_warning('The LED pulses last whole points: {:g} s on, {:g} s off.'.format(on_time, off_time))
@@ -83,6 +87,7 @@ class transistor_experiment(experiment):
     def start_points(self):
         """ to call before the first point, and before the first point of each curve """
         self.data = collections.defaultdict(list)
+        self.number_of_points = 0       # measured since then
         self.first_point_time = time.perf_counter()
 
     def add_value(self, name, value, unit=''):
@@ -107,8 +112,12 @@ class transistor_experiment(experiment):
             {'DS': (current, voltage), 'GS': (current, voltage)}, as measured in A and V
         """
         if self.LED is not None:
-            self.LED.start_point(time.perf_counter() - self.first_point_time, self.time_per_point,
-                                 self.wait_before_reading)
+            # the pulses follow the planned times: with the real ones, a late point would switch the light too early
+            time_per_point = self.planned_time_per_point()
+            self.LED.start_point(self.number_of_points * time_per_point if time_per_point > 0
+                                 else time.perf_counter() - self.first_point_time,
+                                 time_per_point, self.wait_before_reading)
+        self.number_of_points += 1
         point_time = time.perf_counter() - self.first_point_time
         readings = self.smu.measure_point({self.channels[label]: voltage for label, voltage in voltages.items()},
                                           self.wait_before_reading)

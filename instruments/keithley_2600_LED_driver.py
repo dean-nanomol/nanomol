@@ -215,7 +215,7 @@ class keithley_2600_LED_driver_ui(interactive_ui):
         finish_point returns the reading.
 
         point_time : float
-            in s, on the clock of the measurement
+            planned time of the point in s, or the real one if the points follow each other as fast as possible
         time_per_point : float
             see get_pulse_times
         wait : float
@@ -229,7 +229,7 @@ class keithley_2600_LED_driver_ui(interactive_ui):
             if self.first_pulse_time is None:
                 self.first_pulse_time = point_time
             on_time, off_time = self.get_pulse_times(time_per_point)
-            # half a point later, because points can start slightly before or after their time
+            # in the middle of the point, so that rounding errors don't change it
             output = int((point_time - self.first_pulse_time + time_per_point / 2) % (on_time + off_time) < on_time)
         self.reading_is_shown = self.source_has_changed or output != self.output
         if self.source_has_changed:
