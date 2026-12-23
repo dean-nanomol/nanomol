@@ -1498,7 +1498,7 @@ if __name__ == '__main__' :
     # actions available in the planner: measurements, a wait, and settings of the smu and of the multiplexer
     experiments = {'transfer': transistor_transfer(smu, datafile=datafile),
                    'output': transistor_output(smu, datafile=datafile),
-                   'current vs time': current_vs_time(datafile, smu),
+                   'current vs time': current_vs_time(smu, datafile),
                    'wait': wait(datafile),
                    'keithley settings': keithley_2600_ui(smu),
                    'multiplexer set active pins': arduino_multiplexer_12_12_1_ui(multiplexer) }

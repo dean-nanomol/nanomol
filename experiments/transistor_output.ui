@@ -118,7 +118,7 @@
      <item>
       <layout class="QHBoxLayout" name="horizontalLayout_13">
        <item>
-        <widget class="QGroupBox" name="groupBox_4">
+        <widget class="QGroupBox" name="sweep_direction_groupBox">
          <property name="title">
           <string>sweep direction</string>
          </property>
@@ -159,7 +159,7 @@
         </widget>
        </item>
        <item>
-        <widget class="QGroupBox" name="groupBox_5">
+        <widget class="QGroupBox" name="sweep_mode_groupBox">
          <property name="title">
           <string>sweep mode</string>
          </property>
@@ -204,7 +204,7 @@
      <item>
       <layout class="QHBoxLayout" name="horizontalLayout_10">
        <item>
-        <widget class="QGroupBox" name="groupBox_3">
+        <widget class="QGroupBox" name="curve_direction_groupBox">
          <property name="title">
           <string>curve direction</string>
          </property>
@@ -254,7 +254,7 @@
         </widget>
        </item>
        <item>
-        <widget class="QGroupBox" name="groupBox_2">
+        <widget class="QGroupBox" name="curve_mode_groupBox">
          <property name="title">
           <string>curve mode</string>
          </property>

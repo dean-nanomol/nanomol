@@ -22,7 +22,7 @@ smu_ui = keithley_2600_ui(smu)
 datafile_viewer_ui = hdf5_viewer(datafile)
 transfer_ui = transistor_transfer(smu, datafile)
 output_ui = transistor_output(smu, datafile)
-current_vs_time_ui = current_vs_time(datafile, smu)
+current_vs_time_ui = current_vs_time(smu, datafile)
 
 smu_ui.show()
 datafile_viewer_ui.show()

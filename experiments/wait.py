@@ -6,14 +6,9 @@ Created on Wed Dec  2 11:30:00 2026
 """
 
 import math
-import threading
 import time
-import os
-from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import pyqtSignal
-from nanomol.utils.interactive_ui import interactive_ui
-from nanomol.utils.hdf5_datafile import hdf5_datafile
-from nanomol.utils.hdf5_viewer import hdf5_viewer
+from nanomol.experiments.experiment import experiment
 
 def format_duration(seconds):
     """ duration in s as hours, minutes and seconds, e.g. 3725.3 -> '1 h 02 min 05.3 s', 65 -> '1 min 05.0 s' """
@@ -25,7 +20,7 @@ def format_duration(seconds):
         return '{} min {:04.1f} s'.format(minutes, seconds)
     return '{:.1f} s'.format(seconds)
 
-class wait(interactive_ui):
+class wait(experiment):
     """
     Wait for a set time without doing anything, e.g. to let a sample rest between measurements.
     Set the wait time to -1 to wait until stopped manually.
@@ -37,6 +32,9 @@ class wait(interactive_ui):
     and actual wait time are saved as its attributes.
     """
 
+    ui_file = 'wait.ui'
+    measurement_type = 'wait'
+
     # s, how often a running wait checks whether it was stopped or its wait time was changed
     check_interval = 0.05
     # number of steps of the progress bar, finer than the 1% shown in its text, so that it advances smoothly
@@ -46,60 +44,26 @@ class wait(interactive_ui):
     update_progress_signal = pyqtSignal(float, bool)
 
     def __init__(self, datafile):
-        super().__init__()
-        self.datafile = datafile
-        ui_file_path = os.path.join(os.path.dirname(__file__), 'wait.ui')
-        uic.loadUi(ui_file_path, self)
-        self.connect_widgets_by_name()
-        self.start_pushbutton.clicked.connect(self.start_measurement)
-        self.stop_pushbutton.clicked.connect(self.stop_measurement)
+        super().__init__(smu=None, datafile=datafile)
         self.update_progress_signal.connect(self.update_progress)
-        self.measurement_is_running = False
 
-    def start_measurement(self, *args, datafile=None, path=None):
-        """
-        datafile : hdf5 datafile [optional, default=None]
-            hdf5 data file where the wait group will be saved. Useful when calling externally.
-            If passed must also pass path. If not passed defaults to the datafile given at object creation.
-
-        path : str [optional, default=None]
-            Path to hdf5 group within passed datafile where the wait group is to be saved.
-            Usually generated within calling environment using hdf5_group.name
-            If not passed defaults to saving in root group of the default datafile.
-        """
-        # *args captures unnecessary arguments passed by qt buttons
-        if self.measurement_is_running:  # do nothing if already waiting
-            return
-        if datafile is not None:
-            self.data_path = datafile[path]
-        else:
-            self.data_path = self.datafile
-        self.measurement_is_running = True
-        self.measurement_thread = threading.Thread(target=self.run_measurement)
-        self.measurement_thread.start()
-
-    def stop_measurement(self):
-        self.measurement_is_running = False
-
-    def run_measurement(self):
-        self.timestamp = self.datafile.timestamp()
+    def measure(self):
         # monotonic clock: not affected by a clock adjustment during a long wait
         wait_start_time = time.monotonic()
-        try:
-            while self.measurement_is_running:
-                elapsed_wait_time = time.monotonic() - wait_start_time
-                self.update_progress_signal.emit(elapsed_wait_time, True)
-                remaining_wait_time = self.get_remaining_wait_time(elapsed_wait_time)
-                if remaining_wait_time <= 0:
-                    break
-                # sleep in short steps, to react quickly to the stop button and to changes of the wait time
-                time.sleep(min(remaining_wait_time, self.check_interval))
-            self.actual_wait_time = time.monotonic() - wait_start_time
-            self.update_progress_signal.emit(self.actual_wait_time, False)
-            self.save_data()
-        finally:
-            # always runs, also when saving fails, so that a new wait can be started
-            self.measurement_is_running = False
+        while self.measurement_is_running:
+            elapsed_wait_time = time.monotonic() - wait_start_time
+            self.update_progress_signal.emit(elapsed_wait_time, True)
+            remaining_wait_time = self.get_remaining_wait_time(elapsed_wait_time)
+            if remaining_wait_time <= 0:
+                break
+            # sleep in short steps, to react quickly to the stop button and to changes of the wait time
+            time.sleep(min(remaining_wait_time, self.check_interval))
+        actual_wait_time = time.monotonic() - wait_start_time
+        self.update_progress_signal.emit(actual_wait_time, False)
+        # wait time set at the end of the wait, if it was changed while waiting
+        self.data_group.attrs.modify('wait_time', self.wait_time)
+        self.data_group.attrs.create('actual_wait_time', actual_wait_time)
+        self.data_group.file.flush()
 
     def get_remaining_wait_time(self, elapsed_wait_time):
         """
@@ -145,18 +109,12 @@ class wait(interactive_ui):
         self.wait_progressBar.setRange(0, self.progress_bar_steps)
         self.wait_progressBar.setValue(round(progress * self.progress_bar_steps))
 
-    def save_data(self):
-        """ write the wait to the hdf5 datafile, as a group with attributes only """
-        active_group = self.datafile.get_unique_group_name(self.data_path, basename=self.description, max_N=100)
-        self.active_group = self.data_path.create_group(active_group)
-        self.active_group.attrs.create('description', self.description)
-        self.active_group.attrs.create('timestamp', self.timestamp)
-        # wait time set at the end of the wait, if it was changed while waiting
-        self.active_group.attrs.create('wait_time', self.wait_time)
-        self.active_group.attrs.create('actual_wait_time', self.actual_wait_time)
-        self.data_path.file.flush()
 
 if __name__ == '__main__' :
+
+    from PyQt6 import QtWidgets
+    from nanomol.utils.hdf5_datafile import hdf5_datafile
+    from nanomol.utils.hdf5_viewer import hdf5_viewer
 
     datafile = hdf5_datafile(mode='x')
 
