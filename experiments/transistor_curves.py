@@ -5,14 +5,13 @@ Created on Wed Dec 23 17:08:40 2026
 @author: deankos
 """
 
-import collections
 import time
 import numpy as np
-from nanomol.experiments.experiment import experiment
+from nanomol.experiments.transistor_experiment import transistor_experiment
 from nanomol.utils.live_plot import live_plot
 
 
-class transistor_curves(experiment):
+class transistor_curves(transistor_experiment):
     """
     What transfer and output curves have in common: two voltage loops, the plots and the saved data.
     "curve" refers to the inner loop: one voltage changes point by point, and the currents are plotted against it.
@@ -35,36 +34,25 @@ class transistor_curves(experiment):
         self.plot_layout.addWidget(self.live_plot)
         self.curve_is_unsaved = False           # True from the start of a curve until it is saved
         self.channels_with_auto_range = []      # see prepare()
-        for changed in (self.time_per_point_doubleSpinBox.valueChanged, self.wait_before_reading_doubleSpinBox.valueChanged,
-                        self.smu.signals.nplc_changed):
-            changed.connect(self.show_minimum_time_per_point)
-        self.show_minimum_time_per_point()
-
-    def show_minimum_time_per_point(self):
-        """ in red if time_per_point is below it: the measurement then takes the minimum """
-        minimum = round(self.smu.measure_point_duration(self.wait_before_reading), 3)
-        self.minimum_time_per_point_label.setText('minimum time per point: {:.3f} s'.format(minimum))
-        is_too_short = 0 < self.time_per_point < minimum
-        self.minimum_time_per_point_label.setStyleSheet('color: red' if is_too_short else '')
+        self.wait_before_reading_doubleSpinBox.valueChanged.connect(self.show_minimum_time_per_point)
 
     def setting_problems(self):
+        channels = self.get_channels()
         problems = self.smu_problems([
-            (getattr(self, label + '_channel'), {name: getattr(self, name) for name in ('V_{}_min'.format(label),
-                                                                                       'V_{}_max'.format(label))})
-            for label in ('DS', 'GS')])
-        for label in ('DS', 'GS'):
+            (ch, {name: getattr(self, name) for name in ('V_{}_min'.format(label), 'V_{}_max'.format(label))})
+            for label, ch in channels.items()])
+        for label in channels:
             if getattr(self, 'V_{}_min'.format(label)) > getattr(self, 'V_{}_max'.format(label)):
                 problems.append('V_{0}_min is above V_{0}_max.'.format(label))
         return problems
 
     def prepare(self):
-        self.sweep_channel = getattr(self, self.sweep_label + '_channel')
-        self.curve_channel = getattr(self, self.curve_label + '_channel')
-        self.channels_in_use = [self.sweep_channel, self.curve_channel]
+        super().prepare()
         self.sweep_voltages = self.get_voltages(self.sweep_label, self.sweep_direction, self.sweep_mode)
         self.curve_voltages = self.get_voltages(self.curve_label, self.curve_direction, self.curve_mode)
         settings = self.smu.get_settings()
-        for ch, voltages in ((self.sweep_channel, self.sweep_voltages), (self.curve_channel, self.curve_voltages)):
+        for label, voltages in ((self.sweep_label, self.sweep_voltages), (self.curve_label, self.curve_voltages)):
+            ch = self.channels[label]
             # the first voltage goes first: the Keithley refuses a range below the voltage that it has
             self.smu.source_voltage(ch, voltages[0])
             if settings[ch + '_voltage_source_range'] == 'auto':
@@ -83,7 +71,6 @@ class transistor_curves(experiment):
         self.live_plot.clear(number_of_curves=number_of_curves)
         self.point_duration = max(self.time_per_point, self.smu.measure_point_duration(self.wait_before_reading))
         self.curve_duration = self.wait_before_first_point + self.curve_voltages.size * self.point_duration
-        self.labels_at_current_limit = set()
         self.curves_left = number_of_curves
         self.set_remaining_time(self.curve_duration + self.get_time_after_curve())
         for measurement_counter in range(self.N_measurements):
@@ -132,38 +119,26 @@ class transistor_curves(experiment):
         measurement_counter : int
             how many times all curves were measured before
         """
-        voltages = {self.sweep_channel: sweep_voltage, self.curve_channel: self.curve_voltages[0]}
-        for ch, voltage in voltages.items():
-            self.smu.source_voltage(ch, voltage)
+        voltages = {self.sweep_label: sweep_voltage, self.curve_label: self.curve_voltages[0]}
+        for label, voltage in voltages.items():
+            self.smu.source_voltage(self.channels[label], voltage)
         self.smu.output_on(self.channels_in_use)
         self.wait_until(time.perf_counter() + self.wait_before_first_point)
         if not self.measurement_is_running:
             return      # no points to save. The outputs are turned off at the end of the measurement
         self.create_curve_group(sweep_voltage, measurement_counter)
-        self.data = collections.defaultdict(list)       # dataset name : one value for each point
-        self.curve_is_unsaved = True
         self.live_plot.new_curve('V_{}={:g}'.format(self.sweep_label, sweep_voltage))
-        start_time = time.perf_counter()
+        self.start_points()
+        self.curve_is_unsaved = True
         for point_number, curve_voltage in enumerate(self.curve_voltages):
             # all points follow the clock of the curve: after a slow one, the next ones catch up
-            self.wait_until(start_time + point_number * self.time_per_point)
+            self.wait_until(self.first_point_time + point_number * self.time_per_point)
             if not self.measurement_is_running:
                 break
-            voltages[self.curve_channel] = curve_voltage
-            readings = self.smu.measure_point(voltages, self.wait_before_reading)
-            self.data['time'].append(time.perf_counter() - start_time)
-            for label, ch in ((self.sweep_label, self.sweep_channel), (self.curve_label, self.curve_channel)):
-                measured_current, measured_voltage, compliance = readings[ch]
-                self.data['measured_I_' + label].append(measured_current)
-                self.data['measured_V_' + label].append(measured_voltage)
-                self.data['calculated_V_' + label].append(voltages[ch])
-                self.data['compliance_V_' + label].append(compliance)
-                if compliance and label not in self.labels_at_current_limit:
-                    self.labels_at_current_limit.add(label)
-                    self.add_warning('I_{} reached the current limit, first at V_{} = {:g} V, V_{} = {:g} V.'.format(
-                        label, self.sweep_label, sweep_voltage, self.curve_label, curve_voltage))
-            sweep_current, curve_current = readings[self.sweep_channel][0], readings[self.curve_channel][0]
-            measured_curve_voltage = readings[self.curve_channel][1]
+            voltages[self.curve_label] = curve_voltage
+            readings = self.measure_point(voltages)
+            sweep_current, _ = readings[self.sweep_label]
+            curve_current, measured_curve_voltage = readings[self.curve_label]
             self.live_plot.new_point((measured_curve_voltage, curve_current), (measured_curve_voltage, sweep_current))
             points_left = self.curve_voltages.size - point_number - 1
             self.set_remaining_time(points_left * self.point_duration + self.get_time_after_curve())
@@ -181,9 +156,6 @@ class transistor_curves(experiment):
     def save_curve(self):
         # set before saving, so that save_remaining_data() does not try again if saving fails
         self.curve_is_unsaved = False
-        if not self.data:
-            return
-        self.data['time'] = np.array(self.data['time']) - self.data['time'][0]      # starts from zero
         for name, values in self.data.items():
             self.curve_group.create_dataset(name, data=np.array(values))
         self.data_group.file.flush()

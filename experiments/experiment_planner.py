@@ -99,9 +99,10 @@ settings_hints = {
         'labels': {'V_GS': 'V_GS [V]',
                    'V_DS': 'V_DS [V]',
                    'duration': 'duration [s] (-1: until skipped)',
+                   'time_per_point': 'time per point [s]',
                    'GS_channel': 'GS channel',
                    'DS_channel': 'DS channel'},
-        'order': ['V_GS', 'V_DS', 'duration', 'GS_channel', 'DS_channel', 'description'],
+        'order': ['V_GS', 'V_DS', 'duration', 'time_per_point', 'GS_channel', 'DS_channel', 'description'],
         # in the experiment window the default duration is -1, which runs until stopped manually
         'defaults': {'duration': 60.0},
         },
