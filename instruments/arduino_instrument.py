@@ -22,6 +22,7 @@ class arduino_instrument(serial_instrument):
     sends its commands with write and its queries with query.
     """
 
+    USB_IDs = ('2341',)           # vendor only: any board made by Arduino
     port_settings = {'baudrate': 115200,
                      'timeout': 1,          # s, longest wait for a reply
                      'write_timeout': 1 }   # s

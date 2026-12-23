@@ -20,6 +20,7 @@ class thorlabs_MCLS1(serial_instrument):
     then sets some other value.
     """
     
+    USB_IDs = ('0403:6001',)    # of its FTDI chip, which other instruments have too
     port_settings = {'baudrate': 115200,
                      'timeout': 1,
                      'write_timeout': 1 }

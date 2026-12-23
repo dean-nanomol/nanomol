@@ -76,11 +76,16 @@ class keithley_2600(visa_instrument):
         'lowest_current_measure_range': 'smuX.measure.lowrangei',    # used by the automatic range
         'nplc': 'smuX.measure.nplc' }
 
-    def initialise(self):
-        """ Called once connected and identified: outputs off and default settings, whatever was set before. """
-        _, model, self.serial_number, self.firmware = [part.strip() for part in self.identity.split(',')]
+    def identify(self):
+        """ Also stores the model, serial number, firmware and channels. """
+        identity = super().identify()
+        _, model, self.serial_number, self.firmware = [part.strip() for part in identity.split(',')]
         self.model = model.split()[-1]    # for example '2604B'
         self.channels = 'ab' if int(self.model[3]) % 2 == 0 else 'a'
+        return identity
+
+    def initialise(self):
+        """ Called once connected and identified: outputs off and default settings, whatever was set before. """
         self.voltage_ranges = self.voltage_ranges_by_model['0' if self.model[2] == '0' else '1']
         self.current_ranges = self.current_ranges_by_model['0' if self.model[2] == '0' else '1']
         super().write('errorqueue.clear()')    # errors stored before connecting

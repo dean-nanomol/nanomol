@@ -28,6 +28,8 @@ class serial_instrument():
     "with instrument.lock:" around a sequence of commands that must not be interrupted by commands from other threads.
     """
 
+    USB_IDs = ()                # of its USB chip, 'vendor:product' or only 'vendor', for example ('0403:6001',).
+                                # instrument_finder tries this driver first on ports with one of these IDs
     port_settings = {'baudrate': 9600,     # passed to serial.Serial, see the pyserial documentation
                      'timeout': 1,         # s, longest wait for a reply
                      'write_timeout': 1 }  # s, longest wait to send, e.g. while flow control holds sending back

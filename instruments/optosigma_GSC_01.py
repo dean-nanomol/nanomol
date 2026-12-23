@@ -33,6 +33,7 @@ class optosigma_GSC_01(serial_instrument):
     the line. A refused line raises an error (check_reply).
     """
     
+    USB_IDs = ('0403:6001',)    # of its FTDI chip, which other instruments have too
     port_settings = {'baudrate': 9600,
                      'rtscts': True,
                      'timeout': 1,
@@ -41,7 +42,7 @@ class optosigma_GSC_01(serial_instrument):
     read_termination = '\r\n'
     command_reply = 'OK'
     id_query = '?:V'            # ROM version, e.g. V1.02: the GSC-01 has no model query
-    id_reply_contains = 'V'
+    id_reply_contains = 'V1.'   # only a V would also accept other instruments, that reply e.g. INVALID COMMAND
     query_interval = 0.05       # s, between state queries while waiting for a move to end
     
     def __init__(self, port):

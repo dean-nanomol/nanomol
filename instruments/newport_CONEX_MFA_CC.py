@@ -40,6 +40,7 @@ class newport_CONEX_MFA_CC(serial_instrument):
     - Our controllers are identical (same model and firmware): only the stage identifier (ID?) tells them apart.
     """
     
+    USB_IDs = ('0403:6001',)          # of its FTDI chip, which other instruments have too
     port_settings = {'baudrate': 921600,
                      'timeout': 1,
                      'xonxoff': True,
@@ -72,12 +73,14 @@ class newport_CONEX_MFA_CC(serial_instrument):
     # states a move or home search ends in when it fails
     failed_motion_states = ('NOT REFERENCED from HOMING', 'NOT REFERENCED from MOVING', 'DISABLE from MOVING')
     
-    def initialise(self):
-        """
-        Reads the stage identifier into stage_id, e.g. MFA-CC_PN:239338_UD:23218. Clears any command error left from
-        before connecting, so that write only sees errors of its own commands.
-        """
+    def identify(self):
+        """ Also reads the stage identifier into stage_id, e.g. MFA-CC_PN:239338_UD:23218. """
+        identity = super().identify()
         self.stage_id = self.query('1id?')
+        return identity
+    
+    def initialise(self):
+        """ Clears any command error left from before connecting, so that write only sees its own errors. """
         self.query('1te')
     
     def check_reply(self, line, reply):

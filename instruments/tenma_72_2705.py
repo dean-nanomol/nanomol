@@ -18,6 +18,7 @@ class tenma_72_2705(serial_instrument):
     Queries get a reply, commands don't. The power supply ends its reply with \\n only if the query ends with \\n.
     """
     
+    USB_IDs = ('0416:5011',)
     port_settings = {'baudrate': 9600,
                      'timeout': 1,
                      'write_timeout': 1 }
