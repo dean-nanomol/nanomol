@@ -567,62 +567,13 @@
    </item>
    <item>
     <layout class="QGridLayout" name="gridLayout">
-     <item row="1" column="2">
-      <widget class="QLabel" name="label_18">
-       <property name="layoutDirection">
-        <enum>Qt::LeftToRight</enum>
-       </property>
-       <property name="text">
-        <string>delay between curves [s]</string>
-       </property>
-       <property name="alignment">
-        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-       </property>
-      </widget>
-     </item>
-     <item row="1" column="0">
-      <widget class="QLabel" name="label_19">
-       <property name="text">
-        <string>delay between points [s]</string>
-       </property>
-       <property name="alignment">
-        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-       </property>
-      </widget>
-     </item>
-     <item row="0" column="2">
-      <widget class="QLabel" name="label_23">
-       <property name="layoutDirection">
-        <enum>Qt::LeftToRight</enum>
-       </property>
-       <property name="text">
-        <string>wait before first point [s]</string>
-       </property>
-       <property name="alignment">
-        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-       </property>
-      </widget>
-     </item>
      <item row="0" column="0">
       <widget class="QLabel" name="label_20">
-       <property name="layoutDirection">
-        <enum>Qt::LeftToRight</enum>
-       </property>
        <property name="text">
         <string>number of measurements</string>
        </property>
        <property name="alignment">
         <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-       </property>
-      </widget>
-     </item>
-     <item row="0" column="3">
-      <widget class="QDoubleSpinBox" name="wait_before_first_point_doubleSpinBox">
-       <property name="decimals">
-        <number>3</number>
-       </property>
-       <property name="value">
-        <double>0.500000000000000</double>
        </property>
       </widget>
      </item>
@@ -639,26 +590,129 @@
        </property>
       </widget>
      </item>
-     <item row="1" column="1">
-      <widget class="QDoubleSpinBox" name="delay_points_doubleSpinBox">
+     <item row="0" column="2">
+      <widget class="QLabel" name="label_23">
+       <property name="text">
+        <string>wait before first point [s]</string>
+       </property>
+       <property name="alignment">
+        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="3">
+      <widget class="QDoubleSpinBox" name="wait_before_first_point_doubleSpinBox">
+       <property name="toolTip">
+        <string>With both outputs on at the first voltages, before each curve. The current needs about 1 s to settle.</string>
+       </property>
        <property name="decimals">
-        <number>4</number>
+        <number>3</number>
        </property>
        <property name="maximum">
-        <double>9999.989999999999782</double>
+        <double>9999.999</double>
+       </property>
+       <property name="singleStep">
+        <double>0.1</double>
        </property>
        <property name="value">
-        <double>0.000000000000000</double>
+        <double>1.0</double>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <widget class="QLabel" name="label_19">
+       <property name="text">
+        <string>time per point [s]</string>
+       </property>
+       <property name="alignment">
+        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="QDoubleSpinBox" name="time_per_point_doubleSpinBox">
+       <property name="toolTip">
+        <string>From one point to the next. 0 measures as fast as possible.</string>
+       </property>
+       <property name="decimals">
+        <number>3</number>
+       </property>
+       <property name="maximum">
+        <double>9999.999</double>
+       </property>
+       <property name="singleStep">
+        <double>0.01</double>
+       </property>
+       <property name="value">
+        <double>0.05</double>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="2">
+      <widget class="QLabel" name="label_18">
+       <property name="text">
+        <string>delay between curves [s]</string>
+       </property>
+       <property name="alignment">
+        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
        </property>
       </widget>
      </item>
      <item row="1" column="3">
       <widget class="QDoubleSpinBox" name="delay_between_curves_doubleSpinBox">
+       <property name="toolTip">
+        <string>With both outputs off.</string>
+       </property>
        <property name="decimals">
         <number>3</number>
        </property>
        <property name="maximum">
-        <double>9999.989999999999782</double>
+        <double>9999.999</double>
+       </property>
+       <property name="singleStep">
+        <double>0.1</double>
+       </property>
+       <property name="value">
+        <double>0.0</double>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0">
+      <widget class="QLabel" name="label_24">
+       <property name="text">
+        <string>wait before reading [s]</string>
+       </property>
+       <property name="alignment">
+        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="1">
+      <widget class="QDoubleSpinBox" name="wait_before_reading_doubleSpinBox">
+       <property name="toolTip">
+        <string>In each point, from the new voltage to the reading of the currents. Use 0.1 s to compare the two directions of a loop or for currents below 10 nA.</string>
+       </property>
+       <property name="decimals">
+        <number>3</number>
+       </property>
+       <property name="maximum">
+        <double>9.999</double>
+       </property>
+       <property name="singleStep">
+        <double>0.01</double>
+       </property>
+       <property name="value">
+        <double>0.02</double>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="2" colspan="2">
+      <widget class="QLabel" name="minimum_time_per_point_label">
+       <property name="toolTip">
+        <string>Wait before reading, measurement (nplc) and communication. In red if the time per point is shorter: the points then take the minimum.</string>
+       </property>
+       <property name="text">
+        <string/>
        </property>
       </widget>
      </item>
@@ -683,6 +737,60 @@
     </layout>
    </item>
    <item>
+    <layout class="QHBoxLayout" name="progress_horizontalLayout">
+     <item>
+      <widget class="QProgressBar" name="progressBar">
+       <property name="maximum">
+        <number>1000</number>
+       </property>
+       <property name="value">
+        <number>0</number>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="elapsed_time_caption_label">
+       <property name="text">
+        <string>elapsed:</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="elapsed_time_label">
+       <property name="minimumSize">
+        <size>
+         <width>110</width>
+         <height>0</height>
+        </size>
+       </property>
+       <property name="text">
+        <string>-</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="remaining_time_caption_label">
+       <property name="text">
+        <string>remaining:</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="remaining_time_label">
+       <property name="minimumSize">
+        <size>
+         <width>110</width>
+         <height>0</height>
+        </size>
+       </property>
+       <property name="text">
+        <string>-</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
     <widget class="QLabel" name="message_label">
      <property name="styleSheet">
       <string notr="true">color: red</string>
@@ -696,69 +804,14 @@
     </widget>
    </item>
    <item>
-    <layout class="QGridLayout" name="gridLayout_2">
-     <item row="1" column="0">
-      <widget class="QCheckBox" name="log_scale_checkBox">
-       <property name="toolTip">
-        <string>Plots the absolute value of the currents on a logarithmic scale. The saved data stays the same.</string>
-       </property>
-       <property name="text">
-        <string>log scale</string>
-       </property>
-      </widget>
-     </item>
-     <item row="0" column="0">
-      <widget class="QCheckBox" name="save_data_checkBox">
-       <property name="text">
-        <string>save data</string>
-       </property>
-       <property name="checked">
-        <bool>true</bool>
-       </property>
-      </widget>
-     </item>
-     <item row="0" column="1" rowspan="2">
-      <widget class="QGroupBox" name="groupBox_7">
-       <property name="title">
-        <string>idle behaviour</string>
-       </property>
-       <layout class="QVBoxLayout" name="verticalLayout_3">
-        <property name="spacing">
-         <number>3</number>
-        </property>
-        <property name="leftMargin">
-         <number>6</number>
-        </property>
-        <property name="topMargin">
-         <number>3</number>
-        </property>
-        <property name="rightMargin">
-         <number>6</number>
-        </property>
-        <property name="bottomMargin">
-         <number>3</number>
-        </property>
-        <item>
-         <widget class="QRadioButton" name="idle_smu_off_radioButton">
-          <property name="text">
-           <string>turn SMUs OFF</string>
-          </property>
-          <property name="checked">
-           <bool>true</bool>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QRadioButton" name="idle_0V_radioButton">
-          <property name="text">
-           <string>apply 0V</string>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
-     </item>
-    </layout>
+    <widget class="QCheckBox" name="log_scale_checkBox">
+     <property name="toolTip">
+      <string>Plots the absolute value of the currents on a logarithmic scale. The saved data stays the same.</string>
+     </property>
+     <property name="text">
+      <string>log scale</string>
+     </property>
+    </widget>
    </item>
    <item>
     <layout class="QVBoxLayout" name="plot_layout"/>

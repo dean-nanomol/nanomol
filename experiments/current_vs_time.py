@@ -5,6 +5,7 @@ Created on Mon Sep  4 17:50:35 2023
 @author: deankos
 """
 
+import math
 import time
 from nanomol.experiments.experiment import experiment
 from nanomol.utils.growable_buffer import growable_buffer
@@ -30,7 +31,7 @@ class current_vs_time(experiment):
         self.data = None    # measured data that is not saved yet
 
     def setting_problems(self):
-        return self.smu_problems([self.GS_channel, self.DS_channel], {'V_GS': self.V_GS, 'V_DS': self.V_DS})
+        return self.smu_problems([(self.GS_channel, {'V_GS': self.V_GS}), (self.DS_channel, {'V_DS': self.V_DS})])
 
     def measure(self):
         self.channels_in_use = [self.GS_channel, self.DS_channel]
@@ -48,8 +49,10 @@ class current_vs_time(experiment):
         self.smu.output_on(self.GS_channel)
         self.smu.output_on(self.DS_channel)
         while self.measurement_is_running:
-            if self.duration != -1 and t > self.duration:
+            duration = self.duration    # read only once, as it can be changed at any moment
+            if duration != -1 and t > duration:
                 self.measurement_is_running = False
+            self.set_remaining_time(math.inf if duration == -1 else duration - t)
             if self.V_GS != active_V_GS:
                 # set voltage only if changed
                 self.smu.source_voltage(self.GS_channel, self.V_GS)

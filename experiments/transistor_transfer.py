@@ -15,25 +15,9 @@ class transistor_transfer(transistor_curves):
     measurement_type = 'transfer'
     sweep_label, curve_label = 'DS', 'GS'
 
-    def __init__(self, smu, datafile=None):
+    def __init__(self, smu, datafile):
         super().__init__(smu, datafile)
         self.log_scale_checkBox.toggled.connect(self.live_plot.set_log_scale)
-
-    def end_curve(self):
-        """ turns both channels off, or sets them to 0 V, as chosen in "idle behaviour" """
-        if self.idle_smu_off_radioButton.isChecked():
-            self.smu.output_off(self.channels_in_use)
-        else:
-            for ch in self.channels_in_use:
-                self.smu.source_voltage(ch, 0)
-                self.smu.output_on(ch)
-
-    def turn_outputs_off(self, error):
-        """ as after each curve, but always off after an error """
-        if error is None:
-            self.end_curve()
-        else:
-            super().turn_outputs_off(error)
 
 
 if __name__ == '__main__' :

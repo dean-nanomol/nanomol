@@ -15,10 +15,6 @@ class transistor_output(transistor_curves):
     measurement_type = 'output'
     sweep_label, curve_label = 'GS', 'DS'
 
-    def end_curve(self):
-        """ turns the drain off. The gate stays on until the next curve """
-        self.smu.output_off(self.curve_channel)
-
 
 if __name__ == '__main__' :
     

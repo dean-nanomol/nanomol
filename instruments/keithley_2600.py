@@ -37,6 +37,8 @@ class keithley_2600(visa_instrument):
     default_current_limit = 1e-4   # A
     default_voltage_limit = 20     # V
     power_line_frequency = 50      # Hz
+    # s, time that measure_point takes besides its wait and the measurement: 2.6 ms measured on a 2604B connected by USB
+    measure_point_overhead = 0.003
 
     # Function stored in the Keithley by initialise and used by measure_point. A point then takes one short command and
     # one reply. A channel without voltage is nil, which counts as false, and its readings are printed as nil.
@@ -90,8 +92,8 @@ class keithley_2600(visa_instrument):
         """ Called once connected and identified: outputs off and default settings, whatever was set before. """
         self.voltage_ranges = self.voltage_ranges_by_model['0' if self.model[2] == '0' else '1']
         self.current_ranges = self.current_ranges_by_model['0' if self.model[2] == '0' else '1']
-        self.used_by = None             # name of the measurement that is using the Keithley, see reserve
-        self.usage = usage_signal()     # usage.changed is emitted when used_by changes
+        self.used_by = None     # name of the measurement that is using the Keithley, see reserve
+        self.signals = keithley_2600_signals()
         super().write('errorqueue.clear()')    # errors stored before connecting
         self.reset()
         # sent as one line, because the Keithley runs each line it receives on its own
@@ -103,10 +105,12 @@ class keithley_2600(visa_instrument):
         Keithley, and the limits and the lowest current measure range of this driver. TSP: reset()
         """
         self.write('reset()')
+        self.nplc = {ch: 1 for ch in self.channels}     # see measure_point_duration
         for ch in self.channels:
             self.set_current_limit(ch, self.default_current_limit)
             self.set_voltage_limit(ch, self.default_voltage_limit)
             self.set_current_measure_range(ch, 'auto')
+        self.signals.nplc_changed.emit()
 
     # ---- use by measurements
 
@@ -122,12 +126,12 @@ class keithley_2600(visa_instrument):
             if self.used_by is not None:
                 raise RuntimeError('{} is in use by another measurement: {}'.format(self, self.used_by))
             self.used_by = measurement
-        self.usage.changed.emit()
+        self.signals.used_by_changed.emit()
 
     def release(self):
         """ to call at the end of the measurement that called reserve """
         self.used_by = None
-        self.usage.changed.emit()
+        self.signals.used_by_changed.emit()
 
     # ---- communication
 
@@ -324,6 +328,8 @@ class keithley_2600(visa_instrument):
             in power line cycles (20 ms at 50 Hz), from 0.001 to 25. Whole numbers cancel the noise of the power line
         """
         self.write('smu{}.measure.nplc = {}'.format(ch, nplc))
+        self.nplc[ch] = nplc
+        self.signals.nplc_changed.emit()
 
     def measure(self, ch):
         """
@@ -363,6 +369,18 @@ class keithley_2600(visa_instrument):
             voltages.get('a', 'nil'), voltages.get('b', 'nil'), wait), duration=wait)
         values_by_channel = {'a': values[:3], 'b': values[3:]}
         return {ch: self.convert_reading(values_by_channel[ch]) for ch in voltages}
+
+    def measure_point_duration(self, wait):
+        """
+        wait : float
+            see measure_point
+
+        Returns
+        duration : float
+            shortest time in s from one measure_point to the next, for the channel with the largest nplc. A point takes
+            longer when an automatic measure range changes
+        """
+        return wait + max(self.nplc.values()) / self.power_line_frequency + self.measure_point_overhead
 
     def convert_reading(self, values):
         """
@@ -455,9 +473,10 @@ def format_value(value, unit, number_format='{:#.5g}'):
     return (number_format + ' {}{}').format(value / 10**exponent, prefixes[exponent], unit)
 
 
-class usage_signal(QtCore.QObject):
-    """ Qt only allows signals in a QObject, which the driver is not. """
-    changed = QtCore.pyqtSignal()
+class keithley_2600_signals(QtCore.QObject):
+    """ Changes in the driver that windows show. Qt only allows signals in a QObject, which the driver is not. """
+    used_by_changed = QtCore.pyqtSignal()
+    nplc_changed = QtCore.pyqtSignal()
 
 
 class keithley_2600_channel_ui(interactive_ui):
@@ -665,7 +684,7 @@ class keithley_2600_ui(interactive_ui):
         self.outputs_off_pushButton.clicked.connect(lambda: self.run_action(self.keithley.output_off))
         self.measure_resistance_pushButton.clicked.connect(self.measure_resistance)
         self.measured.connect(self.show_readings)
-        self.keithley.usage.changed.connect(self.show_usage)
+        self.keithley.signals.used_by_changed.connect(self.show_usage)
         self.show_usage()
 
     def run_action(self, action, *arguments):

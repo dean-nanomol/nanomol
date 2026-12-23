@@ -5,28 +5,43 @@ Created on Wed Dec 23 17:05:12 2026
 @author: deankos
 """
 
+import math
 import os
 import threading
+import time
 import traceback
 from PyQt6 import uic
 from PyQt6.QtCore import pyqtSignal
 from nanomol.utils.interactive_ui import interactive_ui
 
 
+def format_duration(seconds):
+    """ duration in s as hours, minutes and seconds, e.g. 3725.3 -> '1 h 02 min 05.3 s', 65 -> '1 min 05.0 s' """
+    minutes, seconds = divmod(round(seconds, 1), 60)
+    hours, minutes = divmod(int(minutes), 60)
+    if hours > 0:
+        return '{} h {:02d} min {:04.1f} s'.format(hours, minutes, seconds)
+    if minutes > 0:
+        return '{} min {:04.1f} s'.format(minutes, seconds)
+    return '{:.1f} s'.format(seconds)
+
+
 class experiment(interactive_ui):
     """
     What all experiment windows have in common: start and stop, a check of the settings before the start, the
     measurement in its own thread, its group in the datafile with all its settings, and a safe end, also after an error.
-    The settings are locked during a measurement, and errors are shown in the window.
+    The settings are locked during a measurement, and the window shows its progress and errors.
 
     An experiment window is a subclass with:
-    - ui_file, made with Qt Designer. It needs start_pushbutton, stop_pushbutton, description_lineEdit and
-      message_label. All other widgets named as in connect_widgets_by_name() are settings, and are saved with each
-      measurement.
+    - ui_file, made with Qt Designer. It needs start_pushbutton, stop_pushbutton, description_lineEdit, progressBar,
+      elapsed_time_label, remaining_time_label and message_label. All other widgets named as in
+      connect_widgets_by_name() are settings, and are saved with each measurement.
     - measurement_type, a name saved with each measurement.
     - changeable_settings, the names of the settings that can still be changed during a measurement, if any.
     - setting_problems(), if some settings can prevent a measurement.
-    - measure(), the measurement itself. It has to return soon after measurement_is_running becomes False.
+    - prepare(), if the smu needs settings of its own for the measurement. The settings of the smu are saved after it.
+    - measure(), the measurement itself. It has to return soon after measurement_is_running becomes False, and calls
+      set_remaining_time() from time to time.
     - save_remaining_data(), if measure() can end with data that is not saved yet.
     """
 
@@ -34,7 +49,11 @@ class experiment(interactive_ui):
     measurement_type = None
     changeable_settings = ()
 
-    state_changed = pyqtSignal()    # a measurement has started or ended
+    check_interval = 0.05       # s, how often a wait checks whether the measurement was stopped
+    progress_bar_steps = 1000   # finer than the 1 % shown in its text, so that it advances smoothly
+
+    state_changed = pyqtSignal()        # a measurement has started, ended, or has a new warning
+    progress_changed = pyqtSignal()
 
     def __init__(self, smu, datafile):
         """
@@ -53,7 +72,11 @@ class experiment(interactive_ui):
         self.measurement_is_running = False     # set to False to stop a measurement
         self.measurement_has_ended = True       # True once the outputs are off and the data is saved
         self.measurement_errors = []            # exceptions of the last measurement
+        self.warnings = []                      # see add_warning()
+        self.start_time = None                  # of the last measurement, as given by time.perf_counter()
+        self.expected_end_time = math.inf       # infinite if the measurement only ends when it is stopped
         self.state_changed.connect(self.show_state)
+        self.progress_changed.connect(self.show_progress)
         self.show_state()
 
     def start_from_window(self):
@@ -74,13 +97,21 @@ class experiment(interactive_ui):
         """
         if not self.measurement_has_ended:
             raise RuntimeError('This window is already measuring.')
-        problems = self.setting_problems()
-        if problems:
-            raise ValueError('\n'.join(problems))
-        self.parent_group = self.get_parent_group(datafile, path)
+        # reserved before the checks, because another measurement can change the settings of the smu for itself
         if self.smu is not None:
             self.smu.reserve(self.measurement_type.replace('_', ' '))
+        try:
+            problems = self.setting_problems()
+            if problems:
+                raise ValueError('\n'.join(problems))
+            # group in which the measurement creates its own group
+            self.parent_group = self.datafile if datafile is None else datafile[path]
+        except Exception:
+            if self.smu is not None:
+                self.smu.release()
+            raise
         self.measurement_errors = []
+        self.warnings = []
         self.measurement_has_ended = False
         self.measurement_is_running = True
         self.state_changed.emit()
@@ -91,25 +122,34 @@ class experiment(interactive_ui):
         """ returns what prevents a measurement with the present settings, as a list of texts for the user """
         return []
 
-    def smu_problems(self, channels, voltages):
+    def smu_problems(self, voltages):
         """
         Part of setting_problems() for experiments with an smu.
 
-        channels : list of str
-            channels that the measurement needs
-        voltages : dict
-            {name shown to the user: voltage}, the largest voltages of the measurement
+        voltages : list of (str, dict)
+            for each channel that the measurement needs, its name and its largest voltages, {name shown to the user: V}
 
         Returns
         problems : list of str
         """
         smu_name = 'Keithley {}'.format(self.smu.model)
+        channels = [ch for ch, _ in voltages]
         problems = ['The {} has no channel {}.'.format(smu_name, ch) for ch in channels if ch not in self.smu.channels]
         if len(set(channels)) < len(channels):
             problems.append('The same channel is selected twice.')
+        if problems:
+            return problems
         largest_voltage = max(self.smu.voltage_ranges)
-        problems += ['{} is {:g} V, but the {} only goes up to {:g} V.'.format(name, voltage, smu_name, largest_voltage)
-                     for name, voltage in voltages.items() if abs(voltage) > largest_voltage]
+        settings = self.smu.get_settings()
+        for ch, channel_voltages in voltages:
+            voltage_range = settings[ch + '_voltage_source_range']
+            for name, voltage in channel_voltages.items():
+                if abs(voltage) > largest_voltage:
+                    problems.append('{} is {:g} V, but the {} only goes up to {:g} V.'.format(
+                        name, voltage, smu_name, largest_voltage))
+                elif voltage_range != 'auto' and abs(voltage) > voltage_range:
+                    problems.append('{} is {:g} V, but the voltage source range of channel {} is set to {:g} V. Choose '
+                                    '"auto" or a larger one.'.format(name, voltage, ch, voltage_range))
         return problems
 
     def show_state(self):
@@ -120,12 +160,41 @@ class experiment(interactive_ui):
                 widget.setEnabled(self.measurement_has_ended)
         self.stop_pushbutton.setEnabled(not self.measurement_has_ended)
         self.start_pushbutton.setEnabled(self.measurement_has_ended)
-        errors = [''.join(traceback.format_exception_only(error)).strip() for error in self.measurement_errors]
-        self.show_message('\n'.join(['The measurement was stopped by an error:', *errors]) if errors else '')
+        messages = list(self.warnings)
+        if self.measurement_errors:
+            messages.append('The measurement was stopped by an error:')
+            messages += [''.join(traceback.format_exception_only(error)).strip() for error in self.measurement_errors]
+        self.show_message('\n'.join(messages))
+        if self.measurement_has_ended and self.start_time is not None:
+            self.show_progress()
 
-    def get_parent_group(self, datafile, path):
-        """ group in which the measurement creates its own group. For the arguments see start_measurement() """
-        return self.datafile if datafile is None else datafile[path]
+    def add_warning(self, text):
+        """ shows text in the window until the next measurement. Can be called from any thread """
+        self.warnings.append(text)
+        self.state_changed.emit()
+
+    def set_remaining_time(self, remaining_time):
+        """ shows the time that the measurement still needs, in s, or math.inf. Can be called from any thread """
+        self.expected_end_time = time.perf_counter() + remaining_time
+        self.progress_changed.emit()
+
+    def show_progress(self):
+        """ shows the elapsed and the remaining time, also in the progress bar. Runs in the main thread """
+        now = time.perf_counter()
+        elapsed_time, remaining_time = now - self.start_time, max(self.expected_end_time - now, 0)
+        self.elapsed_time_label.setText(format_duration(elapsed_time))
+        progress = 1
+        if math.isfinite(remaining_time):
+            self.remaining_time_label.setText(format_duration(remaining_time))
+            if remaining_time > 0:
+                progress = elapsed_time / (elapsed_time + remaining_time)
+        else:
+            self.remaining_time_label.setText('until stopped')
+            if not self.measurement_has_ended:
+                self.progressBar.setRange(0, 0)     # busy indicator: there is no end to show the progress towards
+                return
+        self.progressBar.setRange(0, self.progress_bar_steps)
+        self.progressBar.setValue(round(progress * self.progress_bar_steps))
 
     def stop_measurement(self):
         self.measurement_is_running = False
@@ -134,10 +203,13 @@ class experiment(interactive_ui):
         """ the whole measurement, from start to end. Runs in measurement_thread """
         self.data_group = None
         self.channels_in_use = []
+        self.start_time = time.perf_counter()
         error = None
         try:
-            if self.parent_group is not None:
-                self.create_data_group()
+            self.create_data_group()
+            if self.smu is not None:
+                self.prepare()
+                self.save_attributes({'keithley_' + name: value for name, value in self.smu.get_settings().items()})
             self.measure()
         except BaseException as exception:
             error = exception
@@ -150,19 +222,33 @@ class experiment(interactive_ui):
         """ creates data_group, the group of this measurement, named after its description, and saves all settings """
         name = self.datafile.get_unique_group_name(self.parent_group, basename=self.description)
         self.data_group = self.parent_group.create_group(name)
-        attributes = {'measurement_type': self.measurement_type, 'timestamp': self.datafile.timestamp(),
-                      **self.get_settings()}
-        if self.smu is not None:
-            attributes.update({'keithley_' + name: value for name, value in self.smu.get_settings().items()})
+        self.save_attributes({'measurement_type': self.measurement_type, 'timestamp': self.datafile.timestamp(),
+                              **self.get_settings()})
+
+    def save_attributes(self, attributes):
+        """ attributes : dict, {name: value}, saved in the group of this measurement """
         for name, value in attributes.items():
             self.data_group.attrs.create(name, value)
 
+    def prepare(self):
+        """ prepares the smu for the measurement, before its settings are saved """
+
     def measure(self):
         """
-        The measurement itself, written by each experiment. It adds the smu channels that it uses to channels_in_use
-        before turning them on, and saves its data in data_group.
+        The measurement itself, written by each experiment. It saves its data in data_group. The smu channels it uses
+        have to be in channels_in_use before they are turned on, here or in prepare().
         """
         raise NotImplementedError
+
+    def wait_until(self, end_time):
+        """ waits until time.perf_counter() reaches end_time, or until the measurement is stopped """
+        while self.measurement_is_running:
+            remaining_time = end_time - time.perf_counter()
+            if remaining_time <= 0:
+                return
+            if remaining_time > self.check_interval:
+                self.progress_changed.emit()    # a long wait: the elapsed and remaining time go on
+            time.sleep(min(remaining_time, self.check_interval))
 
     def end_measurement(self, error):
         """
@@ -192,12 +278,17 @@ class experiment(interactive_ui):
             raise RuntimeError('measurement did not end correctly, see the errors printed above') from cleanup_errors[0]
 
     def turn_outputs_off(self, error):
-        """ only the channels of this measurement. For error see end_measurement() """
+        """
+        Only the channels of this measurement. Their voltage is set to 0, so that nobody applies the last one by turning
+        them on. For error see end_measurement()
+        """
         if self.channels_in_use:
             try:
                 self.smu.output_off(self.channels_in_use)
             except Exception as exception:
                 raise RuntimeError('The outputs may still be on: {}'.format(exception)) from exception
+            for ch in self.channels_in_use:
+                self.smu.source_voltage(ch, 0)
 
     def save_error(self, error):
         """ saves the error that stopped the measurement, if any, as attribute 'error' of its group """
