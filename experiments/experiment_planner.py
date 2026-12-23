@@ -18,15 +18,14 @@ of actions:
 To make a new window available in the planner, pass it in the experiments dictionary when creating
 the planner. Its settings are the widgets named as in interactive_ui (e.g. V_GS_doubleSpinBox), found
 automatically. A measurement window must also have:
-    - start_measurement(datafile=..., path=...) to start the measurement in a thread and save data
-      in the hdf5 group at path
+    - measurement_type, the name of the measurement in the datafile
+    - start_measurement(data_group) to start the measurement in a thread and save data in data_group
     - stop_measurement()
     - measurement_is_running flag and measurement_thread attribute
 Any other window is a settings action. Labels, order and default values of the settings can be adjusted
 in settings_hints below.
 """
 
-import inspect
 import json
 import os
 import re
@@ -805,7 +804,7 @@ class experiment_planner(QtWidgets.QWidget):
         self.autosave_plan_checkBox = QtWidgets.QCheckBox('autosave plan')
         self.autosave_plan_checkBox.setChecked(True)
         self.autosave_plan_checkBox.setToolTip('when a plan is started, save it in the folder of the datafile,\n'
-                                               'as <datafile name>_plan_<number>.json. Existing files are not overwritten')
+                                               'as <datafile name>_<number>_plan.json. Existing files are not overwritten')
         self.start_pushbutton.clicked.connect(self.start_plan)
         self.skip_pushbutton.clicked.connect(self.skip_action)
         self.stop_pushbutton.clicked.connect(self.stop_plan)
@@ -1056,16 +1055,18 @@ class experiment_planner(QtWidgets.QWidget):
 
     def autosave_plan(self):
         """
-        Save the plan that is starting in the folder of the datafile, named after the datafile and the hdf5
-        group of the plan, e.g. 2026-11-16_plan_003.json for group plan_003 of 2026-11-16.hdf5.
-        An existing file is never overwritten: a number is added to the name instead, e.g. 2026-11-16_plan_003_1.json
+        Save the plan that is starting in the folder of the datafile, named after the datafile and the number of
+        the hdf5 group of the plan, e.g. 2026-11-16_003_plan.json for group '003_plan_sample A3' of 2026-11-16.hdf5.
+        An existing file is never overwritten: a number is added to the name instead, e.g. 2026-11-16_003_plan_1.json
 
         Returns
         filename : str
             path of the saved file
         """
         directory, datafile_name = os.path.split(os.path.abspath(self.datafile.filename))
-        basename = '{}_{}'.format(os.path.splitext(datafile_name)[0], self.plan_group.name.strip('/'))
+        # without the sample description, which can have characters that Windows doesn't allow in file names
+        plan_number = self.plan_group.name.strip('/').split('_')[0]
+        basename = '{}_{}_plan'.format(os.path.splitext(datafile_name)[0], plan_number)
         counter = 0
         while True:
             name = basename if counter == 0 else '{}_{}'.format(basename, counter)
@@ -1136,12 +1137,10 @@ class experiment_planner(QtWidgets.QWidget):
             if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
                 return
         # each run of a plan is saved in its own group of the datafile, together with the plan itself
-        plan_group_name = self.datafile.get_unique_group_name(self.datafile, basename='plan')
-        self.plan_group = self.datafile.create_group(plan_group_name)
-        self.plan_group.attrs.create('timestamp', self.datafile.timestamp())
-        self.plan_group.attrs.create('sample_description', sample_description)
+        self.plan_group = self.datafile.create_numbered_group(self.datafile, 'plan', sample_description)
         self.plan_group.attrs.create('plan', json.dumps(self.get_plan(), ensure_ascii=False))
-        self.datafile.flush()
+        self.plan_group.attrs.create('status', 'running')
+        self.datafile.save()
         if self.autosave_plan_checkBox.isChecked():
             try:
                 self.log('plan saved to {}'.format(self.autosave_plan()))
@@ -1172,7 +1171,7 @@ class experiment_planner(QtWidgets.QWidget):
     def start_next_action(self):
         self.step_index += 1
         if self.step_index >= len(self.steps):
-            self.finish_plan('plan completed')
+            self.finish_plan('completed', 'plan completed')
             return
         step = self.steps[self.step_index]
         action = step['row'].get_action()
@@ -1198,11 +1197,7 @@ class experiment_planner(QtWidgets.QWidget):
                 for setting in self.experiment_settings[action_name]:
                     setting.set_value(action['settings'][setting.name])
                 self.save_recorded_settings(action_data_group)
-                if 'path' in inspect.signature(experiment.start_measurement).parameters:
-                    experiment.start_measurement(datafile=self.datafile, path=action_data_group.name)
-                else:
-                    # experiment cannot be told where to save, it saves where it does when started from its own window
-                    experiment.start_measurement()
+                experiment.start_measurement(action_data_group)
             else:
                 self.apply_settings_action(action_name, action['settings'])
         except Exception:
@@ -1223,16 +1218,18 @@ class experiment_planner(QtWidgets.QWidget):
         Returns
         action_data_group : h5py group
         """
-        repeat_group_name = 'group_{}_repeat_{:0{}d}'.format(step['group_index'] + 1, step['repeat_index'],
-                                                            max(3, len(str(step['N_repeats'] - 1))))
-        repeat_group = self.plan_group.require_group(repeat_group_name)
-        action_group_name = 'action_{}_{}'.format(step['action_index'] + 1, action['action'].replace(' ', '_'))
-        action_data_group = repeat_group.create_group(action_group_name)
-        action_data_group.attrs.create('timestamp', self.datafile.timestamp())
-        action_data_group.attrs.create('action', action['action'])
-        for name, value in action['settings'].items():
+        if step['action_index'] == 0:
+            self.repeat_group = self.datafile.create_numbered_group(
+                self.plan_group, 'group', '{}_repeat_{}'.format(step['group_index'] + 1, step['repeat_index'] + 1),
+                total=sum(step['action_index'] == 0 for step in self.steps))
+        settings = dict(action['settings'])
+        action_data_group = self.datafile.create_numbered_group(
+            self.repeat_group,
+            getattr(self.experiments[action['action']], 'measurement_type', action['action'].replace(' ', '_')),
+            settings.pop('description', ''), total=len(step['group'].rows()))
+        for name, value in settings.items():
             action_data_group.attrs.create(name, value)
-        self.datafile.flush()
+        self.datafile.save()
         return action_data_group
 
     def save_recorded_settings(self, action_data_group):
@@ -1245,7 +1242,7 @@ class experiment_planner(QtWidgets.QWidget):
             if prefix is not None:
                 for setting in self.experiment_settings[name]:
                     action_data_group.attrs.create('{}_{}'.format(prefix, setting.name), setting.get_value())
-        self.datafile.flush()
+        self.datafile.save()
 
     def apply_settings_action(self, action_name, settings):
         """
@@ -1297,8 +1294,8 @@ class experiment_planner(QtWidgets.QWidget):
             if self.measurement_error is None:
                 self.measurement_error = 'the measurement ended without resetting measurement_is_running'
             self.log('ERROR in the measurement:\n{}'.format(self.measurement_error))
-            self.finish_plan('plan stopped by an error at action {} of {}. Check that instrument outputs are off.'.format(
-                self.step_index + 1, len(self.steps)))
+            self.finish_plan('error', 'plan stopped by an error at action {} of {}. '
+                             'Check that instrument outputs are off.'.format(self.step_index + 1, len(self.steps)))
             return
         self.progressBar.setValue(self.step_index + 1)
         # actions cut short by skip or stop would make the estimate too short. Actions of known duration do not
@@ -1310,7 +1307,7 @@ class experiment_planner(QtWidgets.QWidget):
             action_time[1] += 1
         self.update_time_label()
         if self.stop_requested:
-            self.finish_plan('plan stopped at action {} of {}'.format(self.step_index + 1, len(self.steps)))
+            self.finish_plan('stopped', 'plan stopped at action {} of {}'.format(self.step_index + 1, len(self.steps)))
         else:
             self.start_next_action()
 
@@ -1376,13 +1373,20 @@ class experiment_planner(QtWidgets.QWidget):
                 text += '  |  ETA {}, {} left'.format(format_clock_time(time.time() + remaining), format_duration(remaining))
         self.time_label.setText(text)
 
-    def finish_plan(self, message):
+    def finish_plan(self, status, message):
+        """
+        status : str
+            how the plan ended, saved in its group: 'completed', 'stopped' or 'error'
+        message : str
+            shown to the user
+        """
         threading.excepthook = self.threading_excepthook
         self.plan_is_running = False
         self.update_time_label()
         self.active_row = None
         self.active_experiment = None
-        self.datafile.flush()
+        self.plan_group.attrs.modify('status', status)
+        self.datafile.save()
         self.status_label.setText(message)
         self.log(message)
         self.set_plan_controls()
@@ -1474,7 +1478,7 @@ class experiment_planner(QtWidgets.QWidget):
         self.set_plan_controls()
 
     def log(self, message):
-        self.log_plainTextEdit.appendPlainText('{}  {}'.format(self.datafile.timestamp(), message))
+        self.log_plainTextEdit.appendPlainText('{}  {}'.format(time.strftime('%Y-%m-%d %H:%M:%S'), message))
 
     def closeEvent(self, event):
         if self.plan_is_running:
@@ -1492,18 +1496,18 @@ if __name__ == '__main__' :
     from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
     from nanomol.instruments.arduino_multiplexer_12_12_1 import (arduino_multiplexer_12_12_1,
                                                                  arduino_multiplexer_12_12_1_ui)
-    from nanomol.utils.hdf5_datafile import hdf5_datafile
+    from nanomol.utils.hdf5_datafile import choose_datafile
     from nanomol.utils.hdf5_viewer import hdf5_viewer
     from nanomol.experiments.transistor_transfer import transistor_transfer
     from nanomol.experiments.transistor_output import transistor_output
     from nanomol.experiments.current_vs_time import current_vs_time
     from nanomol.experiments.wait import wait
 
-    datafile = hdf5_datafile(mode='x')
+    experiment_app = QtWidgets.QApplication([])
+
+    datafile = choose_datafile()
     smu = keithley_2600('USB0::0x05E6::0x2612::4651966::INSTR')
     multiplexer = arduino_multiplexer_12_12_1('COM4')
-
-    experiment_app = QtWidgets.QApplication([])
 
     # actions available in the planner: measurements, a wait, and settings of the smu and of the multiplexer
     experiments = {'transfer': transistor_transfer(smu, datafile=datafile),

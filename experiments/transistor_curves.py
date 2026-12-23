@@ -64,11 +64,11 @@ class transistor_curves(transistor_experiment):
         self.channels_with_auto_range = []
 
     def measure(self):
-        number_of_curves = self.sweep_voltages.size * self.N_measurements
-        self.live_plot.clear(number_of_curves=number_of_curves)
+        self.number_of_curves = self.sweep_voltages.size * self.N_measurements
+        self.live_plot.clear(number_of_curves=self.number_of_curves)
         self.point_duration = max(self.time_per_point, self.minimum_time_per_point())
         self.curve_duration = self.wait_before_first_point + self.curve_voltages.size * self.point_duration
-        self.curves_left = number_of_curves
+        self.curves_left = self.number_of_curves
         self.set_remaining_time(self.curve_duration + self.get_time_after_curve())
         for measurement_counter in range(self.N_measurements):
             for sweep_voltage in self.sweep_voltages:
@@ -146,22 +146,19 @@ class transistor_curves(transistor_experiment):
 
     def create_curve_group(self, sweep_voltage, measurement_counter):
         """ creates curve_group, the group of one curve in data_group. For the arguments see measure_curve() """
-        name = self.datafile.get_unique_group_name(self.data_group, basename='curve', max_N=10000)
-        self.curve_group = self.data_group.create_group(name)
-        self.curve_group.attrs.create('timestamp', self.datafile.timestamp())
+        self.curve_group = self.datafile.create_numbered_group(self.data_group, 'curve', total=self.number_of_curves)
         self.curve_group.attrs.create('V_' + self.sweep_label, sweep_voltage)
         self.curve_group.attrs.create('measurement_counter', measurement_counter)
 
     def save_curve(self):
         # set before saving, so that save_remaining_data() does not try again if saving fails
         self.curve_is_unsaved = False
-        for name, values in self.data.items():
-            self.curve_group.create_dataset(name, data=np.array(values))
-        self.data_group.file.flush()
+        for name in self.data:
+            self.create_dataset(self.curve_group, name)
+        self.datafile.save()
 
     def save_remaining_data(self, error):
         """ after an error, saves the points of the curve that was being measured, and marks it with the error """
         if self.curve_is_unsaved:
             self.save_curve()
-            self.curve_group.attrs.create('error', self.data_group.attrs['error'])
-            self.data_group.file.flush()
+            self.curve_group.attrs.create('error', str(error))

@@ -25,13 +25,13 @@ if __name__ == '__main__' :
     
     from PyQt6 import QtWidgets
     from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
-    from nanomol.utils.hdf5_datafile import hdf5_datafile
+    from nanomol.utils.hdf5_datafile import choose_datafile
     from nanomol.utils.hdf5_viewer import hdf5_viewer
     
-    datafile = hdf5_datafile(mode='x')
-    smu = keithley_2600('USB0::0x05E6::0x2604::4101847::INSTR')
-    
     experiment_app = QtWidgets.QApplication([])
+    
+    datafile = choose_datafile()
+    smu = keithley_2600('USB0::0x05E6::0x2604::4101847::INSTR')
     
     experiment = transistor_transfer(smu, datafile=datafile)
     datafile_viewer = hdf5_viewer(datafile)

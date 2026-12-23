@@ -36,7 +36,7 @@ class experiment(interactive_ui):
     - ui_file, made with Qt Designer. It needs start_pushbutton, stop_pushbutton, description_lineEdit, progressBar,
       elapsed_time_label, remaining_time_label and message_label. All other widgets named as in
       connect_widgets_by_name() are settings, and are saved with each measurement.
-    - measurement_type, a name saved with each measurement.
+    - measurement_type, a name saved with each measurement, also in the name of its group.
     - changeable_settings, the names of the settings that can still be changed during a measurement, if any.
     - setting_problems(), if some settings can prevent a measurement.
     - prepare(), if the smu needs settings of its own for the measurement. The settings of the smu are saved after it.
@@ -87,14 +87,14 @@ class experiment(interactive_ui):
         except Exception as error:
             self.show_message(str(error))
 
-    def start_measurement(self, datafile=None, path=None):
+    def start_measurement(self, data_group=None):
         """
         Starts a measurement in measurement_thread. Raises an error if it can't start. Errors during the measurement are
         in measurement_errors when it has ended.
 
-        datafile, path : hdf5_datafile and str, optional
-            the group of a datafile in which the measurement creates its own group, for example when another experiment
-            starts this one. If not passed, the measurement is saved in the root group of the datafile of the window
+        data_group : h5py group, optional
+            where the measurement is saved, a new group in the datafile of the window, for example when another
+            experiment starts this one. If not passed, the measurement makes its own group in the root of the datafile
         """
         if not self.measurement_has_ended:
             raise RuntimeError('This window is already measuring.')
@@ -107,11 +107,10 @@ class experiment(interactive_ui):
             problems = self.setting_problems()
             if problems:
                 raise ValueError('\n'.join(problems))
-            # group in which the measurement creates its own group
-            self.parent_group = self.datafile if datafile is None else datafile[path]
         except Exception:
             self.release_smus()
             raise
+        self.data_group = data_group
         self.measurement_errors = []
         self.warnings = []
         self.measurement_has_ended = False
@@ -207,12 +206,11 @@ class experiment(interactive_ui):
 
     def run_measurement(self):
         """ the whole measurement, from start to end. Runs in measurement_thread """
-        self.data_group = None
         self.channels_in_use = []
         self.start_time = time.perf_counter()
         error = None
         try:
-            self.create_data_group()
+            self.prepare_data_group()
             if self.smu is not None:
                 self.prepare()
                 self.save_attributes({'keithley_' + name: value for name, value in self.smu.get_settings().items()})
@@ -224,12 +222,13 @@ class experiment(interactive_ui):
             # always runs, also when the measurement is stopped by an error
             self.end_measurement(error)
 
-    def create_data_group(self):
-        """ creates data_group, the group of this measurement, named after its description, and saves all settings """
-        name = self.datafile.get_unique_group_name(self.parent_group, basename=self.description)
-        self.data_group = self.parent_group.create_group(name)
-        self.save_attributes({'measurement_type': self.measurement_type, 'timestamp': self.datafile.timestamp(),
-                              **self.get_settings()})
+    def prepare_data_group(self):
+        """ creates data_group, the group of this measurement, if there is none yet, and saves all settings in it """
+        settings = self.get_settings()
+        description = settings.pop('description')    # saved by create_numbered_group()
+        if self.data_group is None:
+            self.data_group = self.datafile.create_numbered_group(self.datafile, self.measurement_type, description)
+        self.save_attributes({'status': 'running', **settings})
 
     def save_attributes(self, attributes):
         """ attributes : dict, {name: value}, saved in the group of this measurement """
@@ -264,12 +263,13 @@ class experiment(interactive_ui):
         error : BaseException or None
             exception that stopped the measurement. None if it ended normally or was stopped by the user
         """
-        cleanup_errors = []
-        for cleanup in (self.turn_outputs_off, self.save_error, self.save_remaining_data):
+        first_error, cleanup_errors = error, []
+        for cleanup in (self.turn_outputs_off, self.save_remaining_data, self.save_status):
             try:
-                cleanup(error)
+                cleanup(first_error)
             except Exception as exception:
                 cleanup_errors.append(exception)
+                first_error = first_error or exception
         self.release_smus()
         self.measurement_errors = cleanup_errors if error is None else [error, *cleanup_errors]
         self.measurement_is_running = False
@@ -295,11 +295,17 @@ class experiment(interactive_ui):
             for ch in self.channels_in_use:
                 self.smu.source_voltage(ch, 0)
 
-    def save_error(self, error):
-        """ saves the error that stopped the measurement, if any, as attribute 'error' of its group """
-        if error is not None and self.data_group is not None:
-            self.data_group.attrs.create('error', ''.join(traceback.format_exception(error)))
-            self.data_group.file.flush()
-
     def save_remaining_data(self, error):
         """ saves the data that measure() has not saved yet. For error see end_measurement() """
+
+    def save_status(self, error):
+        """
+        Saves how the measurement ended, as attribute 'status' of its group, and the error if there was one. The status
+        stays 'running' if Python stops in the middle of a measurement. For error see end_measurement()
+        """
+        if self.data_group is not None:
+            if error is not None:
+                self.save_attributes({'status': 'error', 'error': ''.join(traceback.format_exception(error))})
+            else:
+                self.save_attributes({'status': 'completed' if self.measurement_is_running else 'stopped'})
+            self.datafile.save()

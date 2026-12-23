@@ -39,21 +39,18 @@ class wait(experiment):
             # sleep in short steps, to react quickly to the stop button and to changes of the wait time
             time.sleep(min(remaining_time, self.check_interval))
         # wait time set at the end of the wait, if it was changed while waiting
-        self.data_group.attrs.modify('wait_time', self.wait_time)
-        self.data_group.attrs.create('actual_wait_time', time.perf_counter() - self.start_time)
-        self.data_group.file.flush()
+        self.save_attributes({'wait_time': self.wait_time, 'actual_wait_time': time.perf_counter() - self.start_time})
 
 
 if __name__ == '__main__' :
 
     from PyQt6 import QtWidgets
-    from nanomol.utils.hdf5_datafile import hdf5_datafile
+    from nanomol.utils.hdf5_datafile import choose_datafile
     from nanomol.utils.hdf5_viewer import hdf5_viewer
-
-    datafile = hdf5_datafile(mode='x')
 
     experiment_app = QtWidgets.QApplication([])
 
+    datafile = choose_datafile()
     experiment = wait(datafile)
     datafile_viewer = hdf5_viewer(datafile)
     experiment.show()

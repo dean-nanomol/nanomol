@@ -44,7 +44,8 @@ class transistor_experiment(experiment):
         self.LED = self.recorded_instruments.get('LED')
         if self.LED is not None:
             self.smus.append(self.LED.smu)
-        self.data = collections.defaultdict(list)       # dataset name : one value for each point
+        self.data = collections.defaultdict(list)       # {dataset name: [one value for each point]}
+        self.units = {}                                 # {dataset name: unit}
         self.time_per_point_doubleSpinBox.valueChanged.connect(self.show_minimum_time_per_point)
         self.smu.signals.nplc_changed.connect(self.show_minimum_time_per_point)
         self.show_minimum_time_per_point()
@@ -85,6 +86,16 @@ class transistor_experiment(experiment):
         self.data = collections.defaultdict(list)
         self.first_point_time = time.perf_counter()
 
+    def add_value(self, name, value, unit=''):
+        """ adds the value of one point to a dataset """
+        self.data[name].append(value)
+        self.units[name] = unit
+
+    def create_dataset(self, group, name, **options):
+        """ creates the dataset with the values that are in data, and saves its unit. For options see h5py """
+        dataset = group.create_dataset(name, data=self.data[name], **options)
+        dataset.attrs['unit'] = self.units[name]
+
     def measure_point(self, voltages):
         """
         Measures one point and stores it in data. Its time is that of setting the voltages, right after the LED.
@@ -104,19 +115,19 @@ class transistor_experiment(experiment):
                                           self.wait_before_reading)
         if self.LED is not None:
             LED_output, LED_current, LED_voltage, LED_compliance = self.LED.finish_point()
-            self.data['LED_output'].append(LED_output)
-            self.data['measured_I_LED'].append(LED_current)
-            self.data['measured_V_LED'].append(LED_voltage)
+            self.add_value('LED_output', LED_output)
+            self.add_value('measured_I_LED', LED_current, 'A')
+            self.add_value('measured_V_LED', LED_voltage, 'V')
             if LED_output and LED_compliance:
                 self.warn_of_limit('LED', 'The LED reached its limit, see its window.')
-        self.data['time'].append(point_time)
+        self.add_value('time', point_time, 's')
         for label, voltage in voltages.items():
-            measured_current, measured_voltage, compliance = readings[self.channels[label]]
-            self.data['measured_I_' + label].append(measured_current)
-            self.data['measured_V_' + label].append(measured_voltage)
-            self.data['calculated_V_' + label].append(voltage)
-            self.data['compliance_V_' + label].append(compliance)
-            if compliance:
+            measured_current, measured_voltage, is_at_limit = readings[self.channels[label]]
+            self.add_value('measured_I_' + label, measured_current, 'A')
+            self.add_value('measured_V_' + label, measured_voltage, 'V')
+            self.add_value('set_V_' + label, voltage, 'V')
+            self.add_value('I_{}_at_limit'.format(label), is_at_limit)
+            if is_at_limit:
                 self.warn_of_limit(label, 'I_{} reached the current limit, first at {}.'.format(label, ', '.join(
                     'V_{} = {:g} V'.format(name, V) for name, V in voltages.items())))
         return {label: readings[self.channels[label]][:2] for label in voltages}

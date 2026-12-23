@@ -31,7 +31,7 @@ from nanomol.instruments.newport_CONEX_MFA_CC import newport_CONEX_MFA_CC, newpo
 from nanomol.instruments.optosigma_GSC_01 import optosigma_GSC_01, optosigma_GSC_01_ui
 from nanomol.instruments.tenma_72_2705 import tenma_72_2705, tenma_72_2705_ui
 from nanomol.instruments.thorlabs_MCLS1 import thorlabs_MCLS1, thorlabs_MCLS1_ui
-from nanomol.utils.hdf5_datafile import hdf5_datafile
+from nanomol.utils.hdf5_datafile import choose_datafile
 from nanomol.utils.hdf5_viewer import hdf5_viewer
 
 # The lines under "individual instruments".
@@ -337,14 +337,11 @@ class experiment_launcher(QtWidgets.QWidget):
                         raise RuntimeError('{}: {}'.format(self.found[address].name, error)) from error
 
     def create_windows(self):
-        """ creates the windows of everything that is ticked, and first the datafile if there are experiments """
+        """ creates the windows of everything that is ticked, and first asks for a datafile if there are experiments """
         ticked_lines = self.ticked_lines()
         planner_is_ticked = self.checkBoxes['experiment planner'].isChecked()
         if planner_is_ticked or self.used_by_experiments():
-            try:
-                self.datafile = hdf5_datafile(mode='x')    # asks for a file name
-            except OSError as error:
-                raise RuntimeError('No datafile was created. Choose a new file name.') from error
+            self.datafile = choose_datafile(parent=self)
             self.windows['datafile viewer'] = hdf5_viewer(self.datafile)
         for name, line in ticked_lines.items():
             if isinstance(line, instrument_line):

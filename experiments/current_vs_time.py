@@ -7,7 +7,6 @@ Created on Mon Sep  4 17:50:35 2023
 
 import collections
 import math
-import os
 import threading
 import time
 from nanomol.experiments.transistor_experiment import transistor_experiment
@@ -95,7 +94,7 @@ class current_vs_time(transistor_experiment):
             if time.perf_counter() - last_save_time > self.save_interval:
                 self.save_points()
                 # in the background, because it can take 0.2 s: the next points would be late
-                threading.Thread(target=self.write_to_disk).start()
+                threading.Thread(target=self.datafile.write_to_disk).start()
                 last_save_time = time.perf_counter()
 
     def save_points(self):
@@ -103,26 +102,20 @@ class current_vs_time(transistor_experiment):
         number_of_points = self.number_of_saved_points + len(self.data['time'])
         for name, values in self.data.items():
             if name not in self.data_group:
-                self.data_group.create_dataset(name, data=values, maxshape=(None,), chunks=(self.chunk_size,))
+                self.create_dataset(self.data_group, name, maxshape=(None,), chunks=(self.chunk_size,))
             else:
                 # by position and not at the end: if saving failed halfway, the next try writes the same points again
                 self.data_group[name].resize((number_of_points,))
                 self.data_group[name][self.number_of_saved_points:] = values
-        self.data_group.file.flush()
+        self.datafile.flush()
         self.number_of_saved_points = number_of_points
         self.data = collections.defaultdict(list)
-
-    def write_to_disk(self):
-        """ otherwise the operating system keeps the saved data in memory for a while, and a power cut would lose it """
-        os.fsync(self.data_group.file.id.get_vfd_handle())
 
     def save_remaining_data(self, error):
         """ the points since the last time that data was saved """
         try:
             if self.data:
                 self.save_points()
-            if self.number_of_saved_points > 0:
-                self.write_to_disk()
         finally:    # also after an error, so that nothing of this measurement ends up in the next one
             self.data = collections.defaultdict(list)
             self.number_of_saved_points = 0
@@ -132,13 +125,13 @@ if __name__ == '__main__' :
     
     from PyQt6 import QtWidgets
     from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
-    from nanomol.utils.hdf5_datafile import hdf5_datafile
+    from nanomol.utils.hdf5_datafile import choose_datafile
     from nanomol.utils.hdf5_viewer import hdf5_viewer
     
-    datafile = hdf5_datafile(mode='x')
-    smu = keithley_2600('GPIB0::27::INSTR')
-    
     experiment_app = QtWidgets.QApplication([])
+    
+    datafile = choose_datafile()
+    smu = keithley_2600('GPIB0::27::INSTR')
     
     experiment = current_vs_time(smu, datafile)
     datafile_viewer = hdf5_viewer(datafile)

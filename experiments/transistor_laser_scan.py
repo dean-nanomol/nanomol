@@ -17,7 +17,7 @@ from nanomol.instruments.optosigma_GSC_01 import optosigma_GSC_01, optosigma_GSC
 from nanomol.instruments.thorlabs_MCLS1 import thorlabs_MCLS1, thorlabs_MCLS1_ui
 from nanomol.instruments.arduino_shutter_controller import arduino_shutter_controller, arduino_shutter_controller_ui
 from nanomol.utils.interactive_ui import interactive_ui
-from nanomol.utils.hdf5_datafile import hdf5_datafile
+from nanomol.utils.hdf5_datafile import choose_datafile
 from nanomol.utils.hdf5_viewer import hdf5_viewer
 from nanomol.experiments.transistor_transfer import transistor_transfer
 
@@ -39,7 +39,7 @@ class transistor_laser_scan(interactive_ui):
         ui_file_path = os.path.join(os.path.dirname(__file__), 'transistor_laser_scan.ui')
         uic.loadUi(ui_file_path, self)
         self.connect_widgets_by_name()
-        self.start_grid_scan_pushButton.clicked.connect(self.start_grid_scan)
+        self.start_grid_scan_pushButton.clicked.connect(lambda: self.start_grid_scan())
         self.stop_grid_scan_pushButton.clicked.connect(self.stop_grid_scan)
         self.start_parameter_sweep_pushButton.clicked.connect(self.start_parameter_sweep)
         self.stop_parameter_sweep_pushButton.clicked.connect(self.stop_parameter_sweep)
@@ -51,9 +51,11 @@ class transistor_laser_scan(interactive_ui):
         self.grid_scan_is_running = False
         self.parameter_sweep_is_running = False
         
-    def start_grid_scan(self):
+    def start_grid_scan(self, scan_group=None):
+        """ scan_group : h5py group, made by a parameter sweep. If not passed, the scan makes its own """
         if not self.grid_scan_is_running:  # do nothing if measurement is already running
             self.grid_scan_is_running = True
+            self.active_scan_group = scan_group
             self.grid_scan_thread = threading.Thread(target=self.run_grid_scan)
             self.grid_scan_thread.start()
     
@@ -61,6 +63,7 @@ class transistor_laser_scan(interactive_ui):
         self.grid_scan_is_running = False
     
     def run_grid_scan(self):
+        status = 'error'
         try:
             self.configure_XY_grid()
             self.configure_scan_direction()
@@ -84,6 +87,7 @@ class transistor_laser_scan(interactive_ui):
                         time.sleep(self.delay_grid)
                 if not self.grid_scan_is_running:
                     break
+            status = 'completed' if self.grid_scan_is_running else 'stopped'
         except Exception as error:
             self.progress_changed.emit('stopped by an error: {}'.format(error))
             self.parameter_sweep_is_running = False     # its next scans would most likely fail too
@@ -91,10 +95,12 @@ class transistor_laser_scan(interactive_ui):
         finally:
             # also after an error, so that a new scan can start and the laser doesn't stay on
             self.grid_scan_is_running = False
-            self.datafile.flush()
             if not self.parameter_sweep_is_running:
                 self.MCLS1.enable = 0
                 self.MCLS1.system_enable = 0
+            if self.active_scan_group is not None:
+                self.active_scan_group.attrs['status'] = status
+            self.datafile.save()
     
     def start_parameter_sweep(self):
         if not self.parameter_sweep_is_running:
@@ -105,14 +111,18 @@ class transistor_laser_scan(interactive_ui):
     def run_parameter_sweep(self):
         try:
             self.configure_parameter_sweep()
+            sweep_group = self.datafile.create_numbered_group(self.datafile, 'parameter_sweep', self.description)
             for param_value in self.param_sweep_values:
                 if self.param_sweep_laser_current_radioButton.isChecked():
                     self.MCLS1.channel = 2
                     self.MCLS1.current = param_value
+                    scan_description = 'laser current {:g} mA'.format(param_value)
                 elif self.param_sweep_delay_grid_radioButton.isChecked():
                     self.delay_grid = param_value
                     self.delay_changed.emit(param_value)
-                self.start_grid_scan()
+                    scan_description = 'delay {:g} s'.format(param_value)
+                self.start_grid_scan(self.datafile.create_numbered_group(
+                    sweep_group, 'laser_scan', scan_description, total=len(self.param_sweep_values)))
                 self.grid_scan_thread.join()
                 if not self.parameter_sweep_is_running:
                     break
@@ -192,41 +202,43 @@ class transistor_laser_scan(interactive_ui):
         self.grid_num_points_lineEdit.setText('{} x {} = {}'.format(self.num_X_points, self.num_Y_points, self.num_grid_points))
     
     def measure_grid_point(self):
-        point_label = 'point_{}{:.3f}_{}{:.3f}'.format(self.primary_axis, self.position_primary,
-                                                       self.secondary_axis, self.position_secondary)
-        self.active_point_group = self.active_scan_group.create_group(point_label)
+        point_label = '{}{:.3f} {}{:.3f}'.format(self.primary_axis, self.position_primary,
+                                                 self.secondary_axis, self.position_secondary)
+        self.active_point_group = self.datafile.create_numbered_group(self.active_scan_group, 'point', point_label,
+                                                                      total=self.num_grid_points)
         self.active_point_group.attrs.create('{}_nominal'.format(self.primary_axis), self.position_primary)
         self.active_point_group.attrs.create('{}_nominal'.format(self.secondary_axis), self.position_secondary)
         self.shutter_controller.close_shutter(self.shutter_number_635nm)
-        self.laserOFF_group = self.active_point_group.create_group('laser_OFF')
-        self.laserOFF_group.attrs.create('laser_ON', 0)
-        self.laserOFF_group.attrs.create('shutter_state',
-                                         int(self.shutter_controller.shutter_is_open(self.shutter_number_635nm)))
-        self.measure_transfer(self.laserOFF_group)
+        self.measure_transfer('laser OFF')
         self.shutter_controller.open_shutter(self.shutter_number_635nm)
-        self.laserON_group = self.active_point_group.create_group('laser_ON')
-        self.laserON_group.attrs.create('laser_ON', 1)
-        self.laserON_group.attrs.create('shutter_state',
-                                        int(self.shutter_controller.shutter_is_open(self.shutter_number_635nm)))
-        self.measure_transfer(self.laserON_group)
+        self.measure_transfer('laser ON')
         self.shutter_controller.close_shutter(self.shutter_number_635nm)
         self.active_point_group.attrs.create('X_measured', self.stage_X.position)
         self.active_point_group.attrs.create('Y_measured', self.stage_Y.position)
         self.update_progress()
     
-    def measure_transfer(self, data_group):
-        """ measures and saves a transfer in data_group. Raises an error if it fails, which stops the scan """
-        self.transfer.start_measurement(datafile=self.datafile, path=data_group.name)
+    def measure_transfer(self, description):
+        """
+        Measures and saves one of the two transfers of a point. Raises an error if it fails, which stops the scan.
+
+        description : str
+            'laser OFF' or 'laser ON'
+        """
+        transfer_group = self.datafile.create_numbered_group(self.active_point_group, self.transfer.measurement_type,
+                                                             description, total=2)
+        transfer_group.attrs.create('laser_ON', int(description == 'laser ON'))
+        transfer_group.attrs.create('shutter_state',
+                                    int(self.shutter_controller.shutter_is_open(self.shutter_number_635nm)))
+        self.transfer.start_measurement(transfer_group)
         self.transfer.measurement_thread.join()
         if self.transfer.measurement_errors:
             raise RuntimeError('the transfer failed: {}'.format(self.transfer.measurement_errors[0]))
         
     def save_scan_attrs(self):
-        scan_label = self.datafile.get_unique_group_name(self.datafile, basename=self.description, max_N=99)
-        self.active_scan_group = self.datafile.create_group(scan_label)
+        if self.active_scan_group is None:
+            self.active_scan_group = self.datafile.create_numbered_group(self.datafile, 'laser_scan', self.description)
         scan_attrs = {}
-        scan_attrs['description'] = self.description
-        scan_attrs['timestamp'] = self.datafile.timestamp()
+        scan_attrs['status'] = 'running'
         scan_attrs['grid_X_points'] = self.grid_X_points
         scan_attrs['grid_Y_points'] = self.grid_Y_points
         scan_attrs['delay_grid'] = self.delay_grid
@@ -266,15 +278,15 @@ class transistor_laser_scan(interactive_ui):
 
 if __name__ == '__main__' :
     
-    datafile = hdf5_datafile(mode='x')
+    ui_app = QtWidgets.QApplication([])
+    
+    datafile = choose_datafile()
     smu = keithley_2600('USB0::0x05E6::0x2604::4101847::INSTR')
     stage_X = newport_CONEX_MFA_CC('COM6')
     stage_Y = newport_CONEX_MFA_CC('COM5')
     stage_Z = optosigma_GSC_01('COM4')
     MCLS1 = thorlabs_MCLS1('COM8')
     shutter_controller = arduino_shutter_controller('COM7')
-    
-    ui_app = QtWidgets.QApplication([])
     
     datafile_viewer = hdf5_viewer(datafile)
     smu_ui = keithley_2600_ui(smu)

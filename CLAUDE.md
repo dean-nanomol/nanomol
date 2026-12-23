@@ -39,8 +39,10 @@ run from Spyder on Windows lab PCs.
   their argument `recorded_instruments`.
 - `utils/`: HDF5 datafile and viewer, `interactive_ui`, `live_plot` (plots of all experiments).
   `analysis/`: data analysis.
+- Groups in the datafile are named `<number>_<type>_<description>`: always create them with
+  `datafile.create_numbered_group()`, with `total` if their number is known beforehand.
 - Qt: PyQt6.
 - Imports use the `nanomol.` prefix: the repo folder must be named `nanomol`, with its parent folder on the Python path.
 - Packages come from Anaconda: install with `conda` where possible, `pip` only if a package isn't available there.
-- No test suite. For headless checks, use `QT_QPA_PLATFORM=offscreen`, `unittest.mock.MagicMock()` in place of
-  instruments, and a stubbed `tkinter` (`hdf5_datafile` opens a file dialog).
+- No test suite. For headless checks, use `QT_QPA_PLATFORM=offscreen`, and `unittest.mock.MagicMock()` in place of
+  instruments.
