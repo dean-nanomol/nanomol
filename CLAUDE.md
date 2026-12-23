@@ -23,8 +23,8 @@ run from Spyder on Windows lab PCs.
   arguments, settings in the windows) rather than as literals scattered through the code.
 - Build more sophisticated experiments from existing modules where possible and appropriate, instead of duplicating
   their code. For example, `transistor_laser_scan` drives an existing `transistor_transfer` window.
-- Class names are lowercase with underscores and match the file name (`keithley_2600A`). Don't rename existing
-  classes: the experiment planner identifies windows by class name.
+- Class names are lowercase with underscores and match the file name (`keithley_2600`). Don't rename existing classes
+  without asking: the experiment planner identifies windows by class name, in its `settings_hints`.
 - Numpydoc-style docstrings (`name : type`, then a description); comments explain why.
 - Fixed windows are designed in Qt Designer `.ui` files, loaded with `uic.loadUi` and wired with
   `interactive_ui.connect_widgets_by_name()`.

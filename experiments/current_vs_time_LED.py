@@ -13,7 +13,7 @@ import os
 from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import pyqtSignal
 import pyqtgraph as pg
-from nanomol.instruments.keithley_2600A import keithley_2600A, keithley_2600A_ui
+from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
 from nanomol.instruments.keithley_2600_LED_driver import keithley_2600_LED_driver_ui
 from nanomol.utils.interactive_ui import interactive_ui
 from nanomol.utils.hdf5_datafile import hdf5_datafile
@@ -68,24 +68,24 @@ class current_vs_time_LED(interactive_ui):
             self.configure_measurement()
             self.unsaved_data = True
             self.create_new_plot_lines_signal.emit()
-            self.smu.set_source_level(self.ch_GS, 'v', self.V_GS)
-            self.smu.set_source_level(self.ch_DS, 'v', self.V_DS)
+            self.smu.source_voltage(self.ch_GS, self.V_GS)
+            self.smu.source_voltage(self.ch_DS, self.V_DS)
             active_V_GS = self.V_GS
             active_V_DS = self.V_DS
             t0 = time.time()
             t = 0
-            self.smu.set_output(self.ch_GS, 1)
-            self.smu.set_output(self.ch_DS, 1)
+            self.smu.output_on(self.ch_GS)
+            self.smu.output_on(self.ch_DS)
             while self.measurement_is_running:
                 if t > self.t_limit:
                     self.measurement_is_running = False
                 if self.V_GS != active_V_GS:
                     # set voltage only if changed
-                    self.smu.set_source_level(self.ch_GS, 'v', self.V_GS)
+                    self.smu.source_voltage(self.ch_GS, self.V_GS)
                 if self.V_DS != active_V_DS:
-                    self.smu.set_source_level(self.ch_DS, 'v', self.V_DS)
-                measured_I_GS, measured_V_GS = self.smu.measure(self.ch_GS, 'iv')
-                measured_I_DS, measured_V_DS = self.smu.measure(self.ch_DS, 'iv')
+                    self.smu.source_voltage(self.ch_DS, self.V_DS)
+                measured_I_GS, measured_V_GS, _ = self.smu.measure(self.ch_GS)
+                measured_I_DS, measured_V_DS, _ = self.smu.measure(self.ch_DS)
                 if self.use_LED_checkBox.isChecked():
                     LED_output = self.LED.output  # last state set by the LED driver, not queried from the smu
                     measured_LED_I = self.LED.i
@@ -120,7 +120,7 @@ class current_vs_time_LED(interactive_ui):
         cleanup_errors = []
         for ch in self.channels_in_use:
             try:
-                self.smu.set_output(ch, 0)
+                self.smu.output_off(ch)
             except Exception as exception:
                 cleanup_errors.append(exception)
         if self.unsaved_data:
@@ -139,8 +139,6 @@ class current_vs_time_LED(interactive_ui):
             raise RuntimeError('measurement did not end correctly, see the errors printed above') from cleanup_errors[0]
         
     def configure_measurement(self):
-        self.smu.set_source_function('a', 1)
-        self.smu.set_source_function('b', 1)
         self.initialise_datasets()
         if self.t_limit == -1:
             self.t_limit = np.inf
@@ -217,13 +215,13 @@ class current_vs_time_LED(interactive_ui):
 if __name__ == '__main__' :
     
     datafile = hdf5_datafile(mode='x')
-    smu = keithley_2600A('GPIB0::27::INSTR')
-    LED_smu = keithley_2600A('GPIB0::26::INSTR')
+    smu = keithley_2600('GPIB0::27::INSTR')
+    LED_smu = keithley_2600('GPIB0::26::INSTR')
     
     experiment_app = QtWidgets.QApplication([])
     
     datafile_viewer = hdf5_viewer(datafile)
-    smu_ui = keithley_2600A_ui(smu)
+    smu_ui = keithley_2600_ui(smu)
     LED_ui = keithley_2600_LED_driver_ui(LED_smu)
     experiment = current_vs_time_LED(datafile, smu, LED_ui)
  

@@ -13,7 +13,7 @@ import os
 from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import pyqtSignal
 import pyqtgraph as pg
-from nanomol.instruments.keithley_2600A import keithley_2600A, keithley_2600A_ui
+from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
 from nanomol.instruments.keithley_2600_LED_driver import keithley_2600_LED_driver_ui
 from nanomol.utils.interactive_ui import interactive_ui
 from nanomol.utils.hdf5_datafile import hdf5_datafile
@@ -87,9 +87,9 @@ class transistor_output_transfer_LED(interactive_ui):
             self.clear_plots_signal.emit()
             # set channels to start from first point when output is turned on
             self.V1_active = self.V1[0]
-            self.smu.set_source_level(self.V1_ch, 'v', self.V1_active)
+            self.smu.source_voltage(self.V1_ch, self.V1_active)
             self.color_index = 0
-            self.smu.set_output(self.V1_ch, 1)
+            self.smu.output_on(self.V1_ch)
             for self.measurement_counter in range(self.N_measurements):
                 for self.V1_active in self.V1:
                     active_curve_name = self.datafile.get_unique_group_name(self.active_sweep_group, basename='curve')
@@ -101,22 +101,20 @@ class transistor_output_transfer_LED(interactive_ui):
                     # reset curve datasets for new curve
                     self.initialise_datasets()
                     self.unsaved_data = True
-                    self.smu.set_source_level(self.V1_ch, 'v', self.V1_active)
+                    self.smu.source_voltage(self.V1_ch, self.V1_active)
                     self.V2_active = self.V2[0]
-                    self.smu.set_source_level(self.V2_ch, 'v', self.V2_active)
+                    self.smu.source_voltage(self.V2_ch, self.V2_active)
                     # prepare new plot line for upcoming data
                     self.create_new_plot_lines_signal.emit(self.color_index, float(self.V1_active))
                     self.color_index += 1
-                    self.smu.set_output(self.V1_ch, 1)
-                    self.smu.set_output(self.V2_ch, 1)
+                    self.smu.output_on(self.V1_ch)
+                    self.smu.output_on(self.V2_ch)
                     time.sleep(self.first_point_delay)
                     t0 = time.time()
                     for self.V2_active in self.V2:
-                        self.smu.set_source_level(self.V2_ch, 'v', self.V2_active)
-                        measured_I1, measured_V1 = self.smu.measure(self.V1_ch, 'iv')
-                        measured_I2, measured_V2 = self.smu.measure(self.V2_ch, 'iv')
-                        compliance_V1 = self.smu.get_compliance(self.V1_ch)
-                        compliance_V2 = self.smu.get_compliance(self.V2_ch)
+                        self.smu.source_voltage(self.V2_ch, self.V2_active)
+                        measured_I1, measured_V1, compliance_V1 = self.smu.measure(self.V1_ch)
+                        measured_I2, measured_V2, compliance_V2 = self.smu.measure(self.V2_ch)
                         if self.use_LED_checkBox.isChecked():
                             LED_output = self.LED.output  # last state set by the LED driver, not queried from the smu
                             measured_LED_I = self.LED.i
@@ -138,8 +136,8 @@ class transistor_output_transfer_LED(interactive_ui):
                             break
                         if self.delay_points != 0:
                             time.sleep(self.delay_points)
-                    self.smu.set_output(self.V1_ch, 0)
-                    self.smu.set_output(self.V2_ch, 0)
+                    self.smu.output_off(self.V1_ch)
+                    self.smu.output_off(self.V2_ch)
                     # set before saving, so that end_measurement() does not try to save again if saving fails
                     self.unsaved_data = False
                     self.save_data()
@@ -168,7 +166,7 @@ class transistor_output_transfer_LED(interactive_ui):
         cleanup_errors = []
         for ch in self.channels_in_use:
             try:
-                self.smu.set_output(ch, 0)
+                self.smu.output_off(ch)
             except Exception as exception:
                 cleanup_errors.append(exception)
         if error is not None:
@@ -202,8 +200,6 @@ class transistor_output_transfer_LED(interactive_ui):
         """
         active_sweep_name = self.datafile.get_unique_group_name(self.datafile, basename=self.description, max_N=100)
         self.active_sweep_group =  self.datafile.create_group(active_sweep_name)
-        self.smu.set_source_function('a', 1)
-        self.smu.set_source_function('b', 1)
         if self.measurement_mode == 'output':
             self.V1_ch, self.V2_ch = self.ch_GS, self.ch_DS
             self.V1 = np.arange(self.V_GS_min_output, self.V_GS_max_output + self.V_GS_step_output, self.V_GS_step_output)
@@ -353,13 +349,13 @@ class transistor_output_transfer_LED(interactive_ui):
 if __name__ == '__main__' :
     
     datafile = hdf5_datafile(mode='x')
-    smu = keithley_2600A('GPIB0::27::INSTR')
-    LED_smu = keithley_2600A('GPIB0::26::INSTR')
+    smu = keithley_2600('GPIB0::27::INSTR')
+    LED_smu = keithley_2600('GPIB0::26::INSTR')
     
     experiment_app = QtWidgets.QApplication([])
     
     datafile_viewer = hdf5_viewer(datafile)
-    smu_ui = keithley_2600A_ui(smu)
+    smu_ui = keithley_2600_ui(smu)
     LED_ui = keithley_2600_LED_driver_ui(LED_smu)
     experiment = transistor_output_transfer_LED(datafile, smu, LED_ui)
     experiment.show()

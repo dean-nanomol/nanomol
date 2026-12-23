@@ -11,7 +11,7 @@ import threading
 import traceback
 from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import pyqtSignal
-from nanomol.instruments.keithley_2600A import keithley_2600A
+from nanomol.instruments.keithley_2600 import keithley_2600
 from nanomol.utils.interactive_ui import interactive_ui
 
 class keithley_2600_LED_driver_ui(interactive_ui):
@@ -31,51 +31,44 @@ class keithley_2600_LED_driver_ui(interactive_ui):
         self.connect_widgets_by_name()
         self.I_limit_doubleSpinBox.valueChanged.connect(self.set_I_limit)
         self.V_limit_doubleSpinBox.valueChanged.connect(self.set_V_limit)
-        self.I_constant_current_doubleSpinBox.valueChanged.connect(self.set_I_constant_current)
-        self.V_constant_voltage_doubleSpinBox.valueChanged.connect(self.set_V_constant_voltage)
-        self.constant_current_radioButton.toggled.connect(self.set_smu_mode)
-        self.constant_voltage_radioButton.toggled.connect(self.set_smu_mode)
+        self.I_constant_current_doubleSpinBox.valueChanged.connect(self.set_source)
+        self.V_constant_voltage_doubleSpinBox.valueChanged.connect(self.set_source)
+        self.constant_current_radioButton.toggled.connect(self.set_source)
+        self.constant_voltage_radioButton.toggled.connect(self.set_source)
         self.on_pushButton.toggled.connect(self.ON)
         self.off_pushButton.clicked.connect(self.OFF)
         self.toggle_pushButton.toggled.connect(self.toggle)
         self.LED_stopped_by_error_signal.connect(self.show_LED_off)
         self.LED_measured_signal.connect(self.show_LED_measurement)
-        self.set_smu_mode()
         self.I_source_range_comboBox.currentTextChanged.connect(self.set_I_source_range)
         self.V_source_range_comboBox.currentTextChanged.connect(self.set_V_source_range)
         self.set_I_source_range()
         self.set_V_source_range()
         self.set_I_limit()
         self.set_V_limit()
+        self.set_source()
         self.OFF()
         
     def set_I_limit(self):
-        self.smu.set_source_limit('a', 'i', self.I_limit/1e+3)
+        self.smu.set_current_limit('a', self.I_limit/1e+3)
         
     def set_V_limit(self):
-        self.smu.set_source_limit('a', 'v', self.V_limit)
+        self.smu.set_voltage_limit('a', self.V_limit)
         
     def set_I_source_range(self):
-        self.smu.set_source_range('a', 'i', self.I_source_range_comboBox.currentText() )
-        self.smu.set_measure_range('a', 'i', self.I_source_range_comboBox.currentText() )
+        self.smu.set_current_source_range('a', float(self.I_source_range_comboBox.currentText()))
+        self.smu.set_current_measure_range('a', float(self.I_source_range_comboBox.currentText()))
         
     def set_V_source_range(self):
-        self.smu.set_source_range('a', 'v', self.V_source_range_comboBox.currentText() )
-        self.smu.set_measure_range('a', 'v', self.V_source_range_comboBox.currentText() )
+        self.smu.set_voltage_source_range('a', float(self.V_source_range_comboBox.currentText()))
+        self.smu.set_voltage_measure_range('a', float(self.V_source_range_comboBox.currentText()))
         
-    def set_I_constant_current(self, I_constant_current):
-        self.smu.set_source_level('a', 'i', I_constant_current/1e+3)
-        
-    def set_V_constant_voltage(self, V_constant_voltage):
-        self.smu.set_source_level('a', 'v', V_constant_voltage)
-    
-    def set_smu_mode(self):
+    def set_source(self):
+        """ Source the constant current or the constant voltage shown in the window, whichever is selected. """
         if self.constant_current_radioButton.isChecked():
-            self.smu.set_source_function('a', 0)
-            self.mode = 'constant_current'
+            self.smu.source_current('a', self.I_constant_current/1e+3)
         elif self.constant_voltage_radioButton.isChecked():
-            self.smu.set_source_function('a', 1)
-            self.mode = 'constant_voltage'
+            self.smu.source_voltage('a', self.V_constant_voltage)
     
     def ON(self, checked):
         # checked state is passed by pushButton. If toggled to unchecked state, turn OFF
@@ -94,7 +87,10 @@ class keithley_2600_LED_driver_ui(interactive_ui):
         self.output keeps the last output state set, so that it can be read, e.g. by experiments,
         without querying the smu from another thread.
         """
-        self.smu.set_output('a', output)
+        if output == 1:
+            self.smu.output_on('a')
+        else:
+            self.smu.output_off('a')
         self.output = output
         
     def OFF(self):
@@ -113,7 +109,7 @@ class keithley_2600_LED_driver_ui(interactive_ui):
         error = None
         try:
             while self.LED_is_running:
-                self.i, self.v = self.smu.measure('a', 'iv')
+                self.i, self.v, _ = self.smu.measure('a')
                 self.LED_measured_signal.emit(self.i, self.v)
                 time.sleep(measure_interval)
         except BaseException as exception:
@@ -194,7 +190,7 @@ class keithley_2600_LED_driver_ui(interactive_ui):
 
 if __name__ == '__main__' :
     
-    myKeithley = keithley_2600A(address = 'GPIB0::26::INSTR')
+    myKeithley = keithley_2600(address = 'GPIB0::26::INSTR')
     
     ui_app = QtWidgets.QApplication([])
     ui = keithley_2600_LED_driver_ui(myKeithley)

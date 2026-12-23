@@ -6,7 +6,7 @@ The plan is a table of groups. Each group holds one or more actions (measurement
 own settings, and can be repeated a number of times. Groups are run from top to bottom.
 
 The planner does not measure anything itself. Each action type is one of the existing windows
-(transistor_transfer, transistor_output, current_vs_time, wait, keithley_2600A_ui, ...). There are two kinds
+(transistor_transfer, transistor_output, current_vs_time, wait, keithley_2600_ui, ...). There are two kinds
 of actions:
     - measurement actions: the planner copies the settings of the table row into the experiment window,
       starts the measurement, waits until it has finished, and moves on to the next action.
@@ -117,7 +117,7 @@ settings_hints = {
         # a wait time of -1 waits until the action is skipped: its duration is not known
         'duration': lambda settings: settings['wait_time'] if settings['wait_time'] >= 0 else None,
         },
-    'keithley_2600A_ui': {
+    'keithley_2600_ui': {
         'labels': {'{}_{}'.format(name, ch): '{}: {}'.format(ch.upper(), label)
                    for name, label in keithley_labels.items() for ch in 'ab'},
         'order': ['{}_{}'.format(name, ch) for ch in 'ab' for name in keithley_channel_settings],
@@ -725,7 +725,7 @@ class experiment_planner(QtWidgets.QWidget):
     experiments : dict
         {name: window}. name is shown in the action drop-down menu, window is the object that does the
         measurement, for example transistor_transfer(smu, datafile=datafile), or a settings window, for
-        example keithley_2600A_ui(smu).
+        example keithley_2600_ui(smu).
     instruments : list, optional
         instruments closed by the shut down button, for example [smu, multiplexer]
     """
@@ -1456,7 +1456,7 @@ class experiment_planner(QtWidgets.QWidget):
 
 if __name__ == '__main__' :
 
-    from nanomol.instruments.keithley_2600A import keithley_2600A, keithley_2600A_ui
+    from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
     from nanomol.instruments.arduino_multiplexer_12_12_1 import (arduino_multiplexer_12_12_1,
                                                                  arduino_multiplexer_12_12_1_ui)
     from nanomol.utils.hdf5_datafile import hdf5_datafile
@@ -1467,7 +1467,7 @@ if __name__ == '__main__' :
     from nanomol.experiments.wait import wait
 
     datafile = hdf5_datafile(mode='x')
-    smu = keithley_2600A('USB0::0x05E6::0x2612::4651966::INSTR')
+    smu = keithley_2600('USB0::0x05E6::0x2612::4651966::INSTR')
     multiplexer = arduino_multiplexer_12_12_1('COM4')
 
     experiment_app = QtWidgets.QApplication([])
@@ -1477,7 +1477,7 @@ if __name__ == '__main__' :
                    'output': transistor_output(smu, datafile=datafile),
                    'current vs time': current_vs_time(datafile, smu),
                    'wait': wait(datafile),
-                   'keithley settings': keithley_2600A_ui(smu),
+                   'keithley settings': keithley_2600_ui(smu),
                    'multiplexer set active pins': arduino_multiplexer_12_12_1_ui(multiplexer) }
 
     # instruments are closed by the shut down button of the planner

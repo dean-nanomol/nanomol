@@ -13,7 +13,7 @@ import os
 from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import pyqtSignal
 import pyqtgraph as pg
-from nanomol.instruments.keithley_2600A import keithley_2600A, keithley_2600A_ui
+from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
 from nanomol.utils.interactive_ui import interactive_ui
 
 class transistor_transfer(interactive_ui):
@@ -102,9 +102,9 @@ class transistor_transfer(interactive_ui):
             self.clear_plots_signal.emit()
             # set channels to start from first point when output is turned on
             self.V1_active = self.V1[0]
-            self.smu.set_source_level(self.V1_ch, 'v', self.V1_active)
+            self.smu.source_voltage(self.V1_ch, self.V1_active)
             self.color_index = 0
-            self.smu.set_output(self.V1_ch, 1)
+            self.smu.output_on(self.V1_ch)
             for self.measurement_counter in range(self.N_measurements):
                 for self.V1_active in self.V1:
                     if self.data_path is not None:
@@ -112,24 +112,22 @@ class transistor_transfer(interactive_ui):
                     # reset curve datasets for new curve
                     self.initialise_datasets()
                     self.unsaved_data = True
-                    self.smu.set_source_level(self.V1_ch, 'v', self.V1_active)
+                    self.smu.source_voltage(self.V1_ch, self.V1_active)
                     self.V2_active = self.V2[0]
-                    self.smu.set_source_level(self.V2_ch, 'v', self.V2_active)
+                    self.smu.source_voltage(self.V2_ch, self.V2_active)
                     # prepare new plot line for upcoming data
                     if self.live_plotting_checkBox.isChecked():
                         self.create_new_plot_lines_signal.emit(self.color_index, float(self.V1_active))
                     self.color_index += 1
-                    self.smu.set_output(self.V1_ch, 1)
-                    self.smu.set_output(self.V2_ch, 1)
+                    self.smu.output_on(self.V1_ch)
+                    self.smu.output_on(self.V2_ch)
                     if self.first_point_delay != 0:
                         time.sleep(self.first_point_delay)
                     t0 = time.time()
                     for self.V2_active in self.V2:
-                        self.smu.set_source_level(self.V2_ch, 'v', self.V2_active)
-                        measured_I1, measured_V1 = self.smu.measure(self.V1_ch, 'iv')
-                        measured_I2, measured_V2 = self.smu.measure(self.V2_ch, 'iv')
-                        compliance_V1 = self.smu.get_compliance(self.V1_ch)
-                        compliance_V2 = self.smu.get_compliance(self.V2_ch)
+                        self.smu.source_voltage(self.V2_ch, self.V2_active)
+                        measured_I1, measured_V1, compliance_V1 = self.smu.measure(self.V1_ch)
+                        measured_I2, measured_V2, compliance_V2 = self.smu.measure(self.V2_ch)
                         self.data[self.dataset_labels['time']].append(time.time() - t0)
                         self.data[self.dataset_labels['measured_V1']].append(measured_V1)
                         self.data[self.dataset_labels['measured_I1']].append(measured_I1)
@@ -181,7 +179,7 @@ class transistor_transfer(interactive_ui):
                 if error is None:
                     self.set_to_idle(ch)
                 else:
-                    self.smu.set_output(ch, 0)
+                    self.smu.output_off(ch)
             except Exception as exception:
                 cleanup_errors.append(exception)
         if error is not None and self.data_path is not None:
@@ -214,8 +212,6 @@ class transistor_transfer(interactive_ui):
         """
         Define voltages to apply, save instrument settings and basic attributes.
         """
-        self.smu.set_source_function('a', 1)
-        self.smu.set_source_function('b', 1)
         self.V1_ch, self.V2_ch = self.ch_DS, self.ch_GS
         self.V1 = np.arange(self.V_DS_min_transfer, self.V_DS_max_transfer + self.V_DS_step_transfer, self.V_DS_step_transfer)
         self.V2 = np.arange(self.V_GS_min_transfer, self.V_GS_max_transfer + self.V_GS_step_transfer, self.V_GS_step_transfer)
@@ -367,10 +363,10 @@ class transistor_transfer(interactive_ui):
             smu channel, 'a' or 'b'
         """
         if self.idle_smu_off_radioButton.isChecked():
-            self.smu.set_output(ch, 0)
+            self.smu.output_off(ch)
         elif self.idle_0V_radioButton.isChecked():
-            self.smu.set_source_level(ch, 'v', 0.0)
-            self.smu.set_output(ch, 1)
+            self.smu.source_voltage(ch, 0.0)
+            self.smu.output_on(ch)
             
     def shutdown(self):
         self.datafile.close()
@@ -383,13 +379,13 @@ if __name__ == '__main__' :
     from nanomol.utils.hdf5_viewer import hdf5_viewer
     
     datafile = hdf5_datafile(mode='x')
-    smu = keithley_2600A('USB0::0x05E6::0x2604::4101847::INSTR')
+    smu = keithley_2600('USB0::0x05E6::0x2604::4101847::INSTR')
     
     experiment_app = QtWidgets.QApplication([])
     
     experiment = transistor_transfer(smu, datafile=datafile)
     datafile_viewer = hdf5_viewer(datafile)
-    smu_ui = keithley_2600A_ui(smu)
+    smu_ui = keithley_2600_ui(smu)
     experiment.show()
     smu_ui.show()
     datafile_viewer.show()

@@ -13,7 +13,7 @@ import os
 from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import pyqtSignal
 import pyqtgraph as pg
-from nanomol.instruments.keithley_2600A import keithley_2600A, keithley_2600A_ui
+from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
 from nanomol.utils.interactive_ui import interactive_ui
 from nanomol.utils.hdf5_datafile import hdf5_datafile
 from nanomol.utils.hdf5_viewer import hdf5_viewer
@@ -84,27 +84,27 @@ class current_vs_time(interactive_ui):
             self.configure_measurement()
             self.unsaved_data = True
             self.create_new_plot_lines_signal.emit()
-            self.smu.set_source_level(self.ch_GS, 'v', self.V_GS)
-            self.smu.set_source_level(self.ch_DS, 'v', self.V_DS)
+            self.smu.source_voltage(self.ch_GS, self.V_GS)
+            self.smu.source_voltage(self.ch_DS, self.V_DS)
             active_V_GS = self.V_GS
             active_V_DS = self.V_DS
             # monotonic clock: not affected by a clock adjustment during a long measurement
             t0 = time.monotonic()
             t = 0
-            self.smu.set_output(self.ch_GS, 1)
-            self.smu.set_output(self.ch_DS, 1)
+            self.smu.output_on(self.ch_GS)
+            self.smu.output_on(self.ch_DS)
             while self.measurement_is_running:
                 if t > self.t_limit:
                     self.measurement_is_running = False
                 if self.V_GS != active_V_GS:
                     # set voltage only if changed
-                    self.smu.set_source_level(self.ch_GS, 'v', self.V_GS)
+                    self.smu.source_voltage(self.ch_GS, self.V_GS)
                 if self.V_DS != active_V_DS:
-                    self.smu.set_source_level(self.ch_DS, 'v', self.V_DS)
+                    self.smu.source_voltage(self.ch_DS, self.V_DS)
                 # timestamp before the reads, so that it refers to the moment the value was asked for
                 t = time.monotonic() - t0
-                measured_I_GS, measured_V_GS = self.smu.measure(self.ch_GS, 'iv')
-                measured_I_DS, measured_V_DS = self.smu.measure(self.ch_DS, 'iv')
+                measured_I_GS, measured_V_GS, _ = self.smu.measure(self.ch_GS)
+                measured_I_DS, measured_V_DS, _ = self.smu.measure(self.ch_DS)
                 self.data.append('time', t)
                 self.data.append('V_GS', measured_V_GS)
                 self.data.append('I_GS', measured_I_GS)
@@ -130,7 +130,7 @@ class current_vs_time(interactive_ui):
         cleanup_errors = []
         for ch in self.channels_in_use:
             try:
-                self.smu.set_output(ch, 0)
+                self.smu.output_off(ch)
             except Exception as exception:
                 cleanup_errors.append(exception)
         if self.unsaved_data:
@@ -149,8 +149,6 @@ class current_vs_time(interactive_ui):
             raise RuntimeError('measurement did not end correctly, see the errors printed above') from cleanup_errors[0]
         
     def configure_measurement(self):
-        self.smu.set_source_function('a', 1)
-        self.smu.set_source_function('b', 1)
         self.initialise_datasets()
         if self.t_limit == -1:
             self.t_limit = np.inf
@@ -225,13 +223,13 @@ class current_vs_time(interactive_ui):
 if __name__ == '__main__' :
     
     datafile = hdf5_datafile(mode='x')
-    smu = keithley_2600A('GPIB0::27::INSTR')
+    smu = keithley_2600('GPIB0::27::INSTR')
     
     experiment_app = QtWidgets.QApplication([])
     
     experiment = current_vs_time(datafile, smu)
     datafile_viewer = hdf5_viewer(datafile)
-    smu_ui = keithley_2600A_ui(smu)
+    smu_ui = keithley_2600_ui(smu)
     experiment.show()
     smu_ui.show()
     datafile_viewer.show()

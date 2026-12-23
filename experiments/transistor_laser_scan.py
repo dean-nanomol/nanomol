@@ -10,7 +10,7 @@ import threading
 import time
 import os
 from PyQt6 import QtWidgets, uic
-from nanomol.instruments.keithley_2600A import keithley_2600A, keithley_2600A_ui
+from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
 from nanomol.instruments.newport_CONEX_MFA_CC import newport_CONEX_MFA_CC, newport_CONEX_MFA_CC_XY_ui
 from nanomol.instruments.optosigma_GSC_01 import optosigma_GSC_01, optosigma_GSC_01_ui
 from nanomol.instruments.thorlabs_MCLS1 import thorlabs_MCLS1, thorlabs_MCLS1_ui
@@ -250,7 +250,7 @@ class transistor_laser_scan(interactive_ui):
 if __name__ == '__main__' :
     
     datafile = hdf5_datafile(mode='x')
-    smu = keithley_2600A('USB0::0x05E6::0x2604::4101847::INSTR')
+    smu = keithley_2600('USB0::0x05E6::0x2604::4101847::INSTR')
     stage_X = newport_CONEX_MFA_CC('COM6')
     stage_Y = newport_CONEX_MFA_CC('COM5')
     stage_Z = optosigma_GSC_01('COM4')
@@ -260,7 +260,7 @@ if __name__ == '__main__' :
     ui_app = QtWidgets.QApplication([])
     
     datafile_viewer = hdf5_viewer(datafile)
-    smu_ui = keithley_2600A_ui(smu)
+    smu_ui = keithley_2600_ui(smu)
     stage_XY_ui = newport_CONEX_MFA_CC_XY_ui(stage_X, stage_Y)
     stage_Z_ui = optosigma_GSC_01_ui(stage_Z)
     MCLS1_ui = thorlabs_MCLS1_ui(MCLS1)
