@@ -307,6 +307,8 @@ class keithley_2600(visa_instrument):
         self.write('smu{}.measure.lowrangei = {}'.format(
             ch, lowest_range if current_range == 'auto' else min(lowest_range, current_range)))
         self.set_range(ch, 'measure', 'i', current_range)
+        if current_range == 'auto':     # again: in the 2612A, from a range below the lowest, the first only raises it
+            self.set_range(ch, 'measure', 'i', current_range)
 
     def set_range(self, ch, action, quantity, value):
         """
