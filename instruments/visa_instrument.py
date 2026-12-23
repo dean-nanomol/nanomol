@@ -28,7 +28,7 @@ class visa_instrument():
 
     timeout = 10             # s, longest wait for a reply
     id_query = '*IDN?'       # query that identifies the instrument
-    id_reply_contains = ''   # text that the reply to id_query must contain
+    id_reply_contains = ''   # text that the reply to id_query must contain, in small or capital letters
 
     def __init__(self, address):
         """
@@ -79,7 +79,7 @@ class visa_instrument():
             the reply to id_query
         """
         identity = self.query(self.id_query)
-        if self.id_reply_contains not in identity:
+        if self.id_reply_contains.lower() not in identity.lower():
             raise RuntimeError('{} replied "{}" to "{}", which doesn\'t contain "{}". Is this the right address?'.format(
                 self, identity, self.id_query, self.id_reply_contains))
         return identity

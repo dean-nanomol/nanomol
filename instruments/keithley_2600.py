@@ -32,7 +32,8 @@ class keithley_2600(visa_instrument):
     One measurement at a time can use the Keithley, see reserve.
     """
 
-    id_reply_contains = 'Keithley Instruments Inc., Model 26'
+    # without the maker, that not all write in the same way: firmware 4.0.5 has 'KEITHLEY INSTRUMENTS INC.,MODEL 2612B'
+    id_reply_contains = 'Model 26'
     # limits set by reset, instead of those of the Keithley (1 A and 40 V in a 2604B), which could damage a sample
     default_current_limit = 1e-4   # A
     default_voltage_limit = 20     # V
