@@ -5,10 +5,13 @@ Created on Wed Aug 16 14:47:39 2023
 @author: deankos
 """
 
+import math
 import os
+import threading
 import pyvisa
-from PyQt6 import QtWidgets, uic
+from PyQt6 import QtCore, QtWidgets, uic
 from nanomol.instruments.visa_instrument import visa_instrument
+from nanomol.utils.interactive_ui import interactive_ui
 
 class keithley_2600(visa_instrument):
     """
@@ -31,6 +34,7 @@ class keithley_2600(visa_instrument):
     # limits set by reset, instead of those of the Keithley (1 A and 40 V in a 2604B), which could damage a sample
     default_current_limit = 1e-4   # A
     default_voltage_limit = 20     # V
+    power_line_frequency = 50      # Hz
 
     # Function stored in the Keithley by initialise and used by measure_point. A point then takes one short command and
     # one reply. A channel without voltage is nil, which counts as false, and its readings are printed as nil.
@@ -54,6 +58,12 @@ class keithley_2600(visa_instrument):
             print(i_a, v_a, limit_a, i_b, v_b, limit_b, errorqueue.count)
         end"""
 
+    # largest value of each range, to source or measure, by the third digit of the model number: '0' as in 2604B, '1' as in
+    # 2612B. The other models have those of '1', and some of them also ranges below 100 nA
+    voltage_ranges_by_model = {'0': [0.1, 1, 6, 40], '1': [0.2, 2, 20, 200]}      # V
+    current_ranges_by_model = {'0': [1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1, 3],
+                               '1': [1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1, 1.5]}      # A
+
     # what get_settings reads for each channel X. In TSP, "condition and x or y" is x if the condition is true, else y
     settings_read = {
         'source_function': 'smuX.source.func == smuX.OUTPUT_DCVOLTS and "voltage" or "current"',
@@ -71,6 +81,8 @@ class keithley_2600(visa_instrument):
         _, model, self.serial_number, self.firmware = [part.strip() for part in self.identity.split(',')]
         self.model = model.split()[-1]    # for example '2604B'
         self.channels = 'ab' if int(self.model[3]) % 2 == 0 else 'a'
+        self.voltage_ranges = self.voltage_ranges_by_model['0' if self.model[2] == '0' else '1']
+        self.current_ranges = self.current_ranges_by_model['0' if self.model[2] == '0' else '1']
         super().write('errorqueue.clear()')    # errors stored before connecting
         self.reset()
         # sent as one line, because the Keithley runs each line it receives on its own
@@ -330,10 +342,13 @@ class keithley_2600(visa_instrument):
         Returns
         current, voltage, compliance : see measure
         """
-        current, voltage = [float(value) for value in values[:2]]
-        # the Keithley replies 9.91e37 if the value is above the range
-        current, voltage = [value if abs(value) < 9e37 else float('nan') for value in (current, voltage)]
-        return current, voltage, int(values[2] == 'true')
+        return self.number(values[0]), self.number(values[1]), int(values[2] == 'true')
+
+    @staticmethod
+    def number(text):
+        """ reading as a float. The Keithley replies 9.91e37 if it is above the range, which becomes nan """
+        value = float(text)
+        return value if abs(value) < 9e37 else float('nan')
 
     def measure_resistance(self, ch):
         """
@@ -344,9 +359,9 @@ class keithley_2600(visa_instrument):
 
         Returns
         resistance : float
-            in ohm
+            in ohm, nan if the current or the voltage is above the range
         """
-        return float(self.query_values('print(smu{}.measure.r(), errorqueue.count)'.format(ch))[0])
+        return self.number(self.query_values('print(smu{}.measure.r(), errorqueue.count)'.format(ch))[0])
 
     # ----
 
@@ -368,6 +383,28 @@ class keithley_2600(visa_instrument):
                 settings['{}_{}'.format(ch, name)] = value if is_text else float(value)
         return settings
 
+    def get_state(self, ch):
+        """
+        What the channel is doing now.
+
+        ch : str
+            channel, 'a' or 'b'
+
+        Returns
+        state : dict
+            'source_value' : float, in V or A
+            'output_is_on' : bool
+            'voltage_source_range', 'current_source_range', 'voltage_measure_range', 'current_measure_range' : float,
+            the range in use in V or A, also if it is automatic. The Keithley chooses an automatic measure range when it
+            measures
+        """
+        source_value, output, *ranges = [float(value) for value in self.query_values(
+            'print(smuX.source.func == smuX.OUTPUT_DCVOLTS and smuX.source.levelv or smuX.source.leveli, '
+            'smuX.source.output, smuX.source.rangev, smuX.source.rangei, smuX.measure.rangev, smuX.measure.rangei, '
+            'errorqueue.count)'.replace('smuX', 'smu' + ch))]
+        names = ('voltage_source_range', 'current_source_range', 'voltage_measure_range', 'current_measure_range')
+        return {'source_value': source_value, 'output_is_on': output == 1, **dict(zip(names, ranges))}
+
     def close(self):
         """ Turns all outputs off and closes the connection. Does nothing if it is already closed. """
         try:
@@ -378,86 +415,312 @@ class keithley_2600(visa_instrument):
             super().close()
 
 
-class keithley_2600_ui(QtWidgets.QWidget):
+def format_value(value, unit, number_format='{:#.5g}'):
+    """ value with the prefix that suits it, for example -3.812e-9, 'A' -> '-3.8120 nA' """
+    if math.isnan(value):
+        return 'above range'
+    prefixes = {-12: 'p', -9: 'n', -6: 'µ', -3: 'm', 0: '', 3: 'k', 6: 'M', 9: 'G'}
+    exponent = 0 if value == 0 else 3 * math.floor(math.log10(abs(value)) / 3)
+    exponent = min(max(exponent, min(prefixes)), max(prefixes))
+    return (number_format + ' {}{}').format(value / 10**exponent, prefixes[exponent], unit)
+
+
+class keithley_2600_channel_ui(interactive_ui):
     """
-    User interface for basic settings of Keithley 2600 instruments.
+    Part of the window of the Keithley for one channel: readings, source and settings.
+
+    Widgets with the property shown_for, 'voltage' or 'current' in Qt Designer, only have an effect on a channel that
+    sources this quantity, and are only shown then.
+
+    keithley_ui : keithley_2600_ui
+    ch : str
+        channel, 'a' or 'b'
     """
-    
+    current_units = {'nA': 1e-9, 'µA': 1e-6, 'mA': 1e-3, 'A': 1}
+
+    def __init__(self, keithley_ui, ch):
+        super().__init__()
+        self.keithley_ui = keithley_ui
+        self.keithley = keithley_ui.keithley
+        self.ch = ch
+        self.is_showing_settings = False    # True while the widgets change to show the settings of the Keithley
+        self.currents = {'source_current': 0, 'current_limit': 0}    # in A, whatever the unit shown
+        uic.loadUi(os.path.join(os.path.dirname(__file__), 'keithley_2600_channel.ui'), self)
+        self.channel_groupBox.setTitle('channel {}'.format(ch.upper()))
+        self.setup_ranges()
+        self.connect_widgets_by_name()
+
+        self.voltage_radioButton.toggled.connect(lambda: self.send(self.change_source_function))
+        self.source_voltage_doubleSpinBox.valueChanged.connect(lambda: self.send(self.send_source_value))
+        self.source_current_doubleSpinBox.valueChanged.connect(lambda: self.send(self.send_source_value))
+        self.source_current_unit_comboBox.currentTextChanged.connect(lambda: self.change_unit('source_current'))
+        self.output_pushButton.clicked.connect(lambda is_on: self.send(self.switch_output, is_on))
+        self.source_only_checkBox.toggled.connect(self.change_source_only)
+        self.voltage_source_range_comboBox.currentTextChanged.connect(lambda: self.send(
+            self.keithley.set_voltage_source_range, self.ch, self.voltage_ranges[self.voltage_source_range]))
+        self.current_source_range_comboBox.currentTextChanged.connect(lambda: self.send(
+            self.keithley.set_current_source_range, self.ch, self.current_ranges[self.current_source_range]))
+        self.current_limit_doubleSpinBox.valueChanged.connect(lambda: self.send(
+            self.keithley.set_current_limit, self.ch, self.current_limit * self.current_units[self.current_limit_unit]))
+        self.current_limit_unit_comboBox.currentTextChanged.connect(lambda: self.change_unit('current_limit'))
+        self.voltage_limit_doubleSpinBox.valueChanged.connect(lambda: self.send(
+            self.keithley.set_voltage_limit, self.ch, self.voltage_limit))
+        self.current_measure_range_comboBox.currentTextChanged.connect(lambda: self.send(
+            self.keithley.set_current_measure_range, self.ch, *self.current_measure_ranges[self.current_measure_range]))
+        self.voltage_measure_range_comboBox.currentTextChanged.connect(lambda: self.send(
+            self.keithley.set_voltage_measure_range, self.ch, self.voltage_ranges[self.voltage_measure_range]))
+        self.nplc_doubleSpinBox.valueChanged.connect(lambda: self.send(self.keithley.set_nplc, self.ch, self.nplc))
+
+    def setup_ranges(self):
+        """ fills the drop-down menus with the ranges of this model. Each dictionary is {text shown: value to send} """
+        self.voltage_ranges = {self.range_text(value, 'V'): value for value in ['auto', *self.keithley.voltage_ranges]}
+        self.current_ranges = {self.range_text(value, 'A'): value for value in ['auto', *self.keithley.current_ranges]}
+        # arguments of set_current_measure_range: the range, and for auto also the lowest one
+        self.current_measure_ranges = {self.range_text('auto', 'A', lowest): ('auto', lowest) for lowest in (1e-6, 1e-7)}
+        self.current_measure_ranges.update(
+            {self.range_text(value, 'A'): (value,) for value in self.keithley.current_ranges})
+        self.voltage_source_range_comboBox.addItems(self.voltage_ranges)
+        self.current_source_range_comboBox.addItems(self.current_ranges)
+        self.current_measure_range_comboBox.addItems(self.current_measure_ranges)
+        self.voltage_measure_range_comboBox.addItems(self.voltage_ranges)
+
+    @staticmethod
+    def range_text(value, unit, lowest=None):
+        """ 1e-6 -> '1 µA', 'auto' -> 'auto', or 'auto, from 1 µA' if there is a lowest range """
+        if value != 'auto':
+            return format_value(value, unit, '{:g}')
+        return 'auto' if lowest is None else 'auto, from {}'.format(format_value(lowest, unit, '{:g}'))
+
+    # ---- from the window to the Keithley
+
+    def send(self, action, *arguments):
+        """ calls action, unless the widget only changed to show a setting of the Keithley """
+        if not self.is_showing_settings:
+            self.keithley_ui.run_action(action, *arguments)
+
+    def send_source_value(self):
+        if self.voltage_radioButton.isChecked():
+            self.keithley.source_voltage(self.ch, self.source_voltage)
+        else:
+            self.keithley.source_current(self.ch, self.source_current * self.current_units[self.source_current_unit])
+
+    def change_source_function(self):
+        # off first: the value shown for the other function may be an old one
+        self.keithley.output_off(self.ch)
+        self.send_source_value()
+
+    def switch_output(self, is_on):
+        if is_on:
+            # an experiment may have left another function or value: what is applied is what the window shows
+            self.send_source_value()
+            self.keithley.output_on(self.ch)
+        else:
+            self.keithley.output_off(self.ch)
+
+    def change_unit(self, name):
+        """ shows the same current in the new unit. name : 'source_current' or 'current_limit' """
+        self.is_showing_settings = True
+        self.show_current(name, self.currents[name])
+        self.is_showing_settings = False
+
+    def change_source_only(self):
+        self.clear_reading()
+        self.keithley_ui.continue_measuring()
+
+    # ---- from the Keithley to the window
+
+    def show_settings(self, settings, state):
+        """
+        settings : dict
+            as returned by get_settings of the Keithley, without the channel in the names
+        state : dict
+            as returned by get_state of the Keithley
+        """
+        self.is_showing_settings = True
+        source_function = settings['source_function']
+        self.voltage_radioButton.setChecked(source_function == 'voltage')
+        self.current_radioButton.setChecked(source_function == 'current')
+        for widget in self.findChildren(QtWidgets.QWidget):
+            if widget.property('shown_for') is not None:
+                widget.setVisible(widget.property('shown_for') == source_function)
+        if source_function == 'voltage':
+            self.source_voltage_doubleSpinBox.setValue(state['source_value'])
+        else:
+            self.show_current('source_current', state['source_value'])
+        self.output_pushButton.setChecked(state['output_is_on'])
+        self.output_pushButton.setText('ON' if state['output_is_on'] else 'OFF')
+        if not state['output_is_on']:
+            self.clear_reading()
+        self.voltage_source_range_comboBox.setCurrentText(self.range_text(settings['voltage_source_range'], 'V'))
+        self.current_source_range_comboBox.setCurrentText(self.range_text(settings['current_source_range'], 'A'))
+        self.show_current('current_limit', settings['current_limit'])
+        self.voltage_limit_doubleSpinBox.setValue(settings['voltage_limit'])
+        self.current_measure_range_comboBox.setCurrentText(self.range_text(
+            settings['current_measure_range'], 'A', settings['lowest_current_measure_range']))
+        self.voltage_measure_range_comboBox.setCurrentText(self.range_text(settings['voltage_measure_range'], 'V'))
+        self.nplc_doubleSpinBox.setValue(settings['nplc'])
+        self.nplc_duration_label.setText('{:g} ms'.format(settings['nplc'] / self.keithley.power_line_frequency * 1e3))
+        self.show_ranges_in_use(state)
+        self.is_showing_settings = False
+
+    def show_current(self, name, current):
+        """
+        Shows a current in the unit chosen by the user.
+
+        name : str
+            'source_current' or 'current_limit'
+        current : float
+            in A
+        """
+        self.currents[name] = current
+        value = current / self.current_units[getattr(self, name + '_unit')]
+        spinbox = getattr(self, name + '_doubleSpinBox')
+        spinbox.setDecimals(3 if math.isclose(round(value, 3), value, rel_tol=1e-5) else 6)   # e.g. 100 µA is 0.0001 A
+        spinbox.setValue(value)
+
+    def show_ranges_in_use(self, state):
+        for name in ('voltage_source_range', 'current_source_range', 'voltage_measure_range', 'current_measure_range'):
+            getattr(self, name + '_in_use_label').setText(self.range_text(state[name], 'V' if 'voltage' in name else 'A'))
+
+    def is_to_measure(self):
+        return self.output_pushButton.isChecked() and not self.source_only_checkBox.isChecked()
+
+    def show_reading(self, current, voltage, compliance):
+        """ see measure of the Keithley """
+        if self.is_to_measure():    # not if it was turned off during the measurement
+            self.measured_current_lineEdit.setText(format_value(current, 'A'))
+            self.measured_voltage_lineEdit.setText(format_value(voltage, 'V'))
+            self.compliance_lineEdit.setText('yes' if compliance else 'no')
+            self.show_ranges_in_use(self.keithley.get_state(self.ch))
+
+    def clear_reading(self):
+        for line_edit in (self.measured_current_lineEdit, self.measured_voltage_lineEdit, self.compliance_lineEdit):
+            line_edit.clear()
+
+
+class keithley_2600_ui(interactive_ui):
+    """
+    Window to use a Keithley 2600 by hand, like its front panel: source, readings and settings of each channel.
+
+    A change is sent at once, and the window then shows the settings read back from the Keithley: the old ones, if it
+    refused the change. Errors are shown in the window. Opening the window changes nothing in the Keithley. Closing it
+    turns the outputs off that it shows as ON.
+
+    keithley : keithley_2600
+    """
+    measured = QtCore.pyqtSignal(dict, str)     # reading of each channel, error message
+
     def __init__(self, keithley):
         super().__init__()
         self.keithley = keithley
-        ui_file_path = os.path.join(os.path.dirname(__file__), 'keithley_2600.ui')
-        uic.loadUi(ui_file_path, self)
-        self.V_source_range_a_comboBox.currentTextChanged.connect(self.update_setting)
-        self.V_source_limit_a_doubleSpinBox.valueChanged.connect(self.update_setting)
-        self.V_measure_range_a_comboBox.currentTextChanged.connect(self.update_setting)
-        self.I_source_range_a_comboBox.currentTextChanged.connect(self.update_setting)
-        self.I_source_limit_a_doubleSpinBox.valueChanged.connect(self.update_setting)
-        self.I_measure_range_a_comboBox.currentTextChanged.connect(self.update_setting)
-        self.nplc_a_doubleSpinBox.valueChanged.connect(self.update_setting)
-        self.V_source_range_b_comboBox.currentTextChanged.connect(self.update_setting)
-        self.V_source_limit_b_doubleSpinBox.valueChanged.connect(self.update_setting)
-        self.V_measure_range_b_comboBox.currentTextChanged.connect(self.update_setting)
-        self.I_source_range_b_comboBox.currentTextChanged.connect(self.update_setting)
-        self.I_source_limit_b_doubleSpinBox.valueChanged.connect(self.update_setting)
-        self.I_measure_range_b_comboBox.currentTextChanged.connect(self.update_setting)
-        self.nplc_b_doubleSpinBox.valueChanged.connect(self.update_setting)
-        self.update_all_settings()
-        
-    def update_setting(self, calling_widget=None):
-        """
-        Check which widget emitted the signal and update the corresponding keithley setting.
-        If calling method directly pass calling_widget.
-        """
-        if isinstance(calling_widget, QtWidgets.QWidget):
-            # called directly, e.g. by update_all_settings. self.sender() cannot be used then: PyQt returns the
-            # sender of the signal that started the code running now, e.g. a timer of the experiment planner
-            sender = calling_widget
-        else:
-            # called by a widget signal. calling_widget then holds the new value sent by the signal
-            sender = self.sender()
-        if sender == self.V_source_range_a_comboBox:
-            self.keithley.set_voltage_source_range('a', float(sender.currentText()))
-        elif sender == self.V_source_limit_a_doubleSpinBox:
-            self.keithley.set_voltage_limit('a', sender.value())
-        elif sender == self.V_measure_range_a_comboBox:
-            self.keithley.set_voltage_measure_range('a', float(sender.currentText()))
-        elif sender == self.I_source_range_a_comboBox:
-            self.keithley.set_current_source_range('a', float(sender.currentText()))
-        elif sender == self.I_source_limit_a_doubleSpinBox:
-            self.keithley.set_current_limit('a', sender.value())
-        elif sender == self.I_measure_range_a_comboBox:
-            self.keithley.set_current_measure_range('a', float(sender.currentText()))
-        elif sender == self.nplc_a_doubleSpinBox:
-            self.keithley.set_nplc('a', sender.value())
-        elif sender == self.V_source_range_b_comboBox:
-            self.keithley.set_voltage_source_range('b', float(sender.currentText()))
-        elif sender == self.V_source_limit_b_doubleSpinBox:
-            self.keithley.set_voltage_limit('b', sender.value())
-        elif sender == self.V_measure_range_b_comboBox:
-            self.keithley.set_voltage_measure_range('b', float(sender.currentText()))
-        elif sender == self.I_source_range_b_comboBox:
-            self.keithley.set_current_source_range('b', float(sender.currentText()))
-        elif sender == self.I_source_limit_b_doubleSpinBox:
-            self.keithley.set_current_limit('b', sender.value())
-        elif sender == self.I_measure_range_b_comboBox:
-            self.keithley.set_current_measure_range('b', float(sender.currentText()))
-        elif sender == self.nplc_b_doubleSpinBox:
-            self.keithley.set_nplc('b', sender.value())
-            
-    def update_all_settings(self):
-        """
-        Read current state of all ui items and update keithley settings.
-        """
-        widgets = []
-        widget_types = [QtWidgets.QDoubleSpinBox, QtWidgets.QComboBox]
-        for widget_type in widget_types:
-            widgets.extend(self.findChildren(widget_type))
-        for widget in widgets:
-            ch = widget.objectName().rsplit('_', 2)[1]    # for example nplc_a_doubleSpinBox
-            if ch in self.keithley.channels:    # models like the 2601 have no channel b
-                self.update_setting(calling_widget=widget)
-    
+        self.is_measuring = False
+        uic.loadUi(os.path.join(os.path.dirname(__file__), 'keithley_2600.ui'), self)
+        self.setWindowTitle('Keithley {}'.format(keithley.model))
+        self.identity_label.setText('Keithley {0.model}, serial number {0.serial_number}, firmware {0.firmware}'.format(
+            keithley))
+        self.resistance_channel_comboBox.addItems([ch.upper() for ch in keithley.channels])
+        self.connect_widgets_by_name()
+        self.channel_uis = {ch: keithley_2600_channel_ui(self, ch) for ch in keithley.channels}
+        for channel_ui in self.channel_uis.values():
+            self.channels_horizontalLayout.addWidget(channel_ui)
+        self.measure_once_pushButton.clicked.connect(self.measure_once)
+        self.measure_continuously_pushButton.toggled.connect(self.continue_measuring)
+        self.reset_pushButton.clicked.connect(lambda: self.run_action(self.keithley.reset))
+        self.outputs_off_pushButton.clicked.connect(lambda: self.run_action(self.keithley.output_off))
+        self.measure_resistance_pushButton.clicked.connect(self.measure_resistance)
+        self.measured.connect(self.show_readings)
+        self.show_message('')
+        self.show_settings()
+
+    def run_action(self, action, *arguments):
+        """ Calls action(*arguments), shows its error in the window if it raises one, then shows the settings """
+        try:
+            try:
+                action(*arguments)
+            finally:
+                self.show_settings()
+            self.show_message('')
+        except Exception as error:
+            self.show_message(str(error))
+        self.continue_measuring()
+
+    def show_settings(self):
+        """ shows the settings that the Keithley has now """
+        settings = self.keithley.get_settings()
+        for ch, channel_ui in self.channel_uis.items():
+            channel_settings = {name[2:]: value for name, value in settings.items() if name.startswith(ch + '_')}
+            channel_ui.show_settings(channel_settings, self.keithley.get_state(ch))
+
+    # ---- measure
+
+    def measure_once(self):
+        if not any(channel_ui.is_to_measure() for channel_ui in self.channel_uis.values()):
+            self.show_message('Nothing to measure: turn an output on first.')
+        self.measure()
+
+    def continue_measuring(self):
+        """ measures if "measure continuously" is pressed, see show_readings """
+        if self.measure_continuously_pushButton.isChecked():
+            self.measure()
+
+    def measure(self):
+        """ Measures the channels that are on, once, and shows the readings when they arrive, see show_readings """
+        channels = [ch for ch, channel_ui in self.channel_uis.items() if channel_ui.is_to_measure()]
+        if channels and not self.is_measuring:
+            self.is_measuring = True
+            # in a thread, so that the window keeps responding: a reading can take seconds with a high nplc
+            threading.Thread(target=self.take_readings, args=(channels,)).start()
+
+    def take_readings(self, channels):
+        readings, message = {}, ''
+        try:
+            for ch in channels:
+                readings[ch] = self.keithley.measure(ch)
+        except Exception as error:
+            message = str(error)
+        self.measured.emit(readings, message)
+
+    def show_readings(self, readings, message):
+        """ Shows the readings, or the error. While measuring continuously, this starts the next measurement. """
+        self.is_measuring = False
+        try:
+            for ch, reading in readings.items():
+                self.channel_uis[ch].show_reading(*reading)
+        except Exception as error:
+            message = message or str(error)
+        if message:
+            self.measure_continuously_pushButton.setChecked(False)
+            self.show_message(message)
+        self.continue_measuring()
+
+    def measure_resistance(self):
+        self.resistance_lineEdit.clear()
+        ch = self.resistance_channel.lower()
+        if not self.channel_uis[ch].output_pushButton.isChecked():
+            self.show_message('Turn the output of channel {} on first.'.format(self.resistance_channel))
+            return
+        try:
+            self.resistance_lineEdit.setText(format_value(self.keithley.measure_resistance(ch), 'Ω'))
+            self.show_message('')
+        except Exception as error:
+            self.show_message(str(error))
+
+    # ----
+
+    def changeEvent(self, event):
+        """ stops measuring when the window is disabled, as the experiment planner does while it runs """
+        super().changeEvent(event)
+        if event.type() == QtCore.QEvent.Type.EnabledChange and not self.isEnabled():
+            self.measure_continuously_pushButton.setChecked(False)
+
+    def closeEvent(self, event):
+        self.measure_continuously_pushButton.setChecked(False)
+        channels_on = [ch for ch, channel_ui in self.channel_uis.items() if channel_ui.output_pushButton.isChecked()]
+        if channels_on:
+            self.run_action(self.keithley.output_off, channels_on)
+        event.accept()
+
+
 if __name__ == '__main__' :
     
     myKeithley = keithley_2600(address = 'GPIB0::27::INSTR')

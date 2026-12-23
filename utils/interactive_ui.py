@@ -9,7 +9,8 @@ from PyQt6 import QtWidgets
 
 class interactive_ui(QtWidgets.QWidget):
     """
-    Generic class for interactive ui containing (double)spinbox, lineedit, combobox.
+    Generic class for interactive ui containing (double)spinbox, lineedit, combobox. A window that shows messages needs
+    a label named message_label, with word wrap.
     """
     
     def __init__(self):
@@ -58,4 +59,16 @@ class interactive_ui(QtWidgets.QWidget):
         elif isinstance(sending_widget, QtWidgets.QComboBox):
             attr_value = sending_widget.currentText()
         setattr(self, attr_name, attr_value)
-            
+
+    def show_message(self, text):
+        """
+        Shows text, for example an error, in the message_label of the window, or hides the label if text is ''. Qt
+        doesn't make a window taller when a word-wrapped label needs more lines, and squeezes the other widgets instead,
+        so the window is made taller here by the height the label lacks.
+        """
+        self.message_label.setText(text)
+        self.message_label.setVisible(text != '')
+        missing_height = self.message_label.heightForWidth(self.message_label.width()) - self.message_label.height()
+        if missing_height > 0:
+            window = self.window()
+            window.resize(window.width(), window.height() + missing_height)

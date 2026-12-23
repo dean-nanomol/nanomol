@@ -312,17 +312,6 @@ class newport_CONEX_MFA_CC_ui(interactive_ui):
             self.show_message(str(error))
         self.refresh()
     
-    def show_message(self, text):
-        """
-        Shows text in red under the buttons. Qt doesn't make a window taller when a word-wrapped label needs more lines,
-        and squeezes the other widgets instead, so the window is made taller here by the height the label lacks.
-        """
-        self.message_label.setText(text)
-        missing_height = self.message_label.heightForWidth(self.message_label.width()) - self.message_label.height()
-        if missing_height > 0:
-            window = self.window()
-            window.resize(window.width(), window.height() + missing_height)
-    
     def move_relative(self, direction):
         """ direction : -1 or 1 """
         if self.custom_step_checkBox.isChecked():

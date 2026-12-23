@@ -51,12 +51,6 @@ from PyQt6.QtGui import QFont
 # duration : function(settings) returning the duration in s of an action with these settings ({setting name: value}),
 #            or None if it is not known in advance. Used to estimate the time left, instead of the average time of
 #            the actions of the same type already run.
-keithley_channel_settings = ['V_source_range', 'V_source_limit', 'V_measure_range',
-                             'I_source_range', 'I_source_limit', 'I_measure_range', 'nplc']
-keithley_labels = {'V_source_range': 'V source range [V]', 'V_source_limit': 'V source limit [V]',
-                   'V_measure_range': 'V measure range [V]', 'I_source_range': 'I source range [A]',
-                   'I_source_limit': 'I source limit [A]', 'I_measure_range': 'I measure range [A]',
-                   'nplc': 'measure nplc'}
 settings_hints = {
     'transistor_transfer': {
         'labels': {'V_DS_min_transfer': 'V_DS min [V]',
@@ -118,9 +112,7 @@ settings_hints = {
         'duration': lambda settings: settings['wait_time'] if settings['wait_time'] >= 0 else None,
         },
     'keithley_2600_ui': {
-        'labels': {'{}_{}'.format(name, ch): '{}: {}'.format(ch.upper(), label)
-                   for name, label in keithley_labels.items() for ch in 'ab'},
-        'order': ['{}_{}'.format(name, ch) for ch in 'ab' for name in keithley_channel_settings],
+        'settings': lambda window: keithley_settings(window),
         },
     'arduino_multiplexer_12_12_1_ui': {
         'settings': lambda window: window.channel_settings(),
@@ -353,6 +345,29 @@ def find_widget_settings(experiment, labels):
                 name = experiment_setting.strip_widget_type(widget_name)
                 settings[name] = experiment_setting(name, labels.get(name, default_label(name)), kind, [widget])
                 break
+    return settings
+
+
+def keithley_settings(window):
+    """
+    Settings of the Keithley window for each channel, only those with an effect on a voltage source, as in all
+    measurements of the planner.
+
+    window : keithley_2600_ui
+
+    Returns
+    settings : list of experiment_setting
+    """
+    # the unit goes before its value: when the unit changes, the window shows the same current in the new unit
+    names = ['voltage_source_range', 'current_limit_unit', 'current_limit', 'current_measure_range', 'nplc']
+    settings = []
+    for ch, channel_ui in window.channel_uis.items():
+        channel_settings = find_widget_settings(channel_ui, labels={})    # same names in each channel
+        for name in names:
+            setting = channel_settings[name]
+            setting.name = '{}_{}'.format(ch, name)
+            setting.label = '{}: {}'.format(ch.upper(), setting.label)
+            settings.append(setting)
     return settings
 
 
@@ -1233,8 +1248,11 @@ class experiment_planner(QtWidgets.QWidget):
         settings : dict
             {setting name: value}
         """
-        # errors raised in the slots of the window do not reach this code: PyQt passes them to sys.excepthook,
-        # and aborts the program if that is Python's default one. Collect them instead, and stop at the first.
+        # A window shows the errors of its instrument in its message_label. Errors raised in the slots of the window do
+        # not reach this code: PyQt passes them to sys.excepthook, and aborts the program if that is Python's default
+        # one. Collect both instead, and stop at the first.
+        message_label = getattr(self.experiments[action_name], 'message_label', QtWidgets.QLabel())
+        message_label.clear()
         slot_errors = []
         previous_excepthook = sys.excepthook
         sys.excepthook = lambda error_type, error, error_traceback: slot_errors.append(
@@ -1242,6 +1260,8 @@ class experiment_planner(QtWidgets.QWidget):
         try:
             for setting in self.experiment_settings[action_name]:
                 setting.set_value(settings[setting.name])
+                if message_label.text():
+                    slot_errors.append(message_label.text())
                 if len(slot_errors) > 0:
                     break
         finally:

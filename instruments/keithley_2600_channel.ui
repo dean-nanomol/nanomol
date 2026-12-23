@@ -1,0 +1,858 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>Form</class>
+ <widget class="QWidget" name="Form">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>360</width>
+    <height>420</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Keithley 2600 channel</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <property name="spacing">
+    <number>4</number>
+   </property>
+   <item>
+    <widget class="QGroupBox" name="channel_groupBox">
+     <property name="title">
+      <string>channel</string>
+     </property>
+     <layout class="QGridLayout" name="channel_gridLayout" columnminimumwidth="0,250,0">
+      <property name="leftMargin">
+       <number>4</number>
+      </property>
+      <property name="topMargin">
+       <number>4</number>
+      </property>
+      <property name="rightMargin">
+       <number>4</number>
+      </property>
+      <property name="bottomMargin">
+       <number>4</number>
+      </property>
+      <property name="horizontalSpacing">
+       <number>4</number>
+      </property>
+      <property name="verticalSpacing">
+       <number>4</number>
+      </property>
+      <item row="0" column="0">
+       <widget class="QLabel" name="measured_current_label">
+        <property name="toolTip">
+         <string>Current measured through the channel.
+"above range": larger than the current measure range.</string>
+        </property>
+        <property name="text">
+         <string>measured current</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1" colspan="2">
+       <widget class="QLineEdit" name="measured_current_lineEdit">
+        <property name="toolTip">
+         <string>Current measured through the channel.
+"above range": larger than the current measure range.</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+        </property>
+        <property name="readOnly">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="measured_voltage_label">
+        <property name="toolTip">
+         <string>Voltage measured at the channel.</string>
+        </property>
+        <property name="text">
+         <string>measured voltage</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1" colspan="2">
+       <widget class="QLineEdit" name="measured_voltage_lineEdit">
+        <property name="toolTip">
+         <string>Voltage measured at the channel.</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+        </property>
+        <property name="readOnly">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="compliance_label">
+        <property name="toolTip">
+         <string>yes: the current or voltage limit holds the source back.</string>
+        </property>
+        <property name="text">
+         <string>compliance</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1" colspan="2">
+       <widget class="QLineEdit" name="compliance_lineEdit">
+        <property name="toolTip">
+         <string>yes: the current or voltage limit holds the source back.</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+        </property>
+        <property name="readOnly">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="source_label">
+        <property name="toolTip">
+         <string>What the channel applies. The other quantity is what the sample makes of it, up to the limit below.
+Changing it turns the output off.</string>
+        </property>
+        <property name="text">
+         <string>source</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <layout class="QHBoxLayout" name="source_horizontalLayout">
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <property name="spacing">
+         <number>4</number>
+        </property>
+        <item>
+         <widget class="QRadioButton" name="voltage_radioButton">
+          <property name="toolTip">
+           <string>What the channel applies. The other quantity is what the sample makes of it, up to the limit below.
+Changing it turns the output off.</string>
+          </property>
+          <property name="text">
+           <string>voltage</string>
+          </property>
+          <property name="checked">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QRadioButton" name="current_radioButton">
+          <property name="toolTip">
+           <string>What the channel applies. The other quantity is what the sample makes of it, up to the limit below.
+Changing it turns the output off.</string>
+          </property>
+          <property name="text">
+           <string>current</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item row="4" column="0">
+       <widget class="QLabel" name="source_value_label">
+        <property name="toolTip">
+         <string>Value to apply. It is sent when you press Enter or leave the box, and applied at once if the output is on.</string>
+        </property>
+        <property name="text">
+         <string>source value</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="1">
+       <layout class="QHBoxLayout" name="source_value_horizontalLayout">
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <property name="spacing">
+         <number>4</number>
+        </property>
+        <item>
+         <widget class="QDoubleSpinBox" name="source_voltage_doubleSpinBox">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Ignored" vsizetype="Fixed">
+            <horstretch>1</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>Value to apply. It is sent when you press Enter or leave the box, and applied at once if the output is on.</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+          </property>
+          <property name="keyboardTracking">
+           <bool>false</bool>
+          </property>
+          <property name="suffix">
+           <string> V</string>
+          </property>
+          <property name="decimals">
+           <number>3</number>
+          </property>
+          <property name="minimum">
+           <double>-200.000000000000000</double>
+          </property>
+          <property name="maximum">
+           <double>200.000000000000000</double>
+          </property>
+          <property name="singleStep">
+           <double>0.100000000000000</double>
+          </property>
+          <property name="value">
+           <double>0.000000000000000</double>
+          </property>
+          <property name="shown_for" stdset="0">
+           <string notr="true">voltage</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QDoubleSpinBox" name="source_current_doubleSpinBox">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Ignored" vsizetype="Fixed">
+            <horstretch>1</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>Value to apply. It is sent when you press Enter or leave the box, and applied at once if the output is on.</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+          </property>
+          <property name="keyboardTracking">
+           <bool>false</bool>
+          </property>
+          <property name="decimals">
+           <number>3</number>
+          </property>
+          <property name="minimum">
+           <double>-3000000000.000000000000000</double>
+          </property>
+          <property name="maximum">
+           <double>3000000000.000000000000000</double>
+          </property>
+          <property name="singleStep">
+           <double>1.000000000000000</double>
+          </property>
+          <property name="value">
+           <double>0.000000000000000</double>
+          </property>
+          <property name="shown_for" stdset="0">
+           <string notr="true">current</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="source_current_unit_comboBox">
+          <property name="toolTip">
+           <string>Unit of the value on the left. Changing it doesn't change the current.</string>
+          </property>
+          <property name="currentIndex">
+           <number>1</number>
+          </property>
+          <property name="shown_for" stdset="0">
+           <string notr="true">current</string>
+          </property>
+          <item>
+           <property name="text">
+            <string>nA</string>
+           </property>
+          </item>
+          <item>
+           <property name="text">
+            <string>µA</string>
+           </property>
+          </item>
+          <item>
+           <property name="text">
+            <string>mA</string>
+           </property>
+          </item>
+          <item>
+           <property name="text">
+            <string>A</string>
+           </property>
+          </item>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item row="5" column="0">
+       <widget class="QLabel" name="output_label">
+        <property name="toolTip">
+         <string>Turns the output on, with the source value shown above, or off.</string>
+        </property>
+        <property name="text">
+         <string>output</string>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="1">
+       <widget class="QPushButton" name="output_pushButton">
+        <property name="toolTip">
+         <string>Turns the output on, with the source value shown above, or off.</string>
+        </property>
+        <property name="styleSheet">
+         <string notr="true">QPushButton:checked {background-color: #81c784; color: black}</string>
+        </property>
+        <property name="text">
+         <string>OFF</string>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="6" column="1">
+       <widget class="QCheckBox" name="source_only_checkBox">
+        <property name="toolTip">
+         <string>Tick it for a channel that only has to apply something.
+"measure once" and "measure continuously" then skip it, which makes the other channel faster.</string>
+        </property>
+        <property name="text">
+         <string>source only, no measure</string>
+        </property>
+       </widget>
+      </item>
+      <item row="7" column="0" colspan="3">
+       <widget class="QFrame" name="line">
+        <property name="frameShape">
+         <enum>QFrame::HLine</enum>
+        </property>
+        <property name="frameShadow">
+         <enum>QFrame::Sunken</enum>
+        </property>
+       </widget>
+      </item>
+      <item row="8" column="2">
+       <widget class="QLabel" name="in_use_label">
+        <property name="toolTip">
+         <string>Range that the Keithley uses now, also when it chooses it itself.</string>
+        </property>
+        <property name="text">
+         <string>in use now</string>
+        </property>
+       </widget>
+      </item>
+      <item row="9" column="0">
+       <widget class="QLabel" name="voltage_source_range_label">
+        <property name="toolTip">
+         <string>auto: the smallest range that includes the source value. It suits most uses.
+A fixed range avoids the short jump when the range changes. It has to include all values that you will apply.</string>
+        </property>
+        <property name="text">
+         <string>voltage source range</string>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">voltage</string>
+        </property>
+       </widget>
+      </item>
+      <item row="9" column="1">
+       <widget class="QComboBox" name="voltage_source_range_comboBox">
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+        <property name="toolTip">
+         <string>auto: the smallest range that includes the source value. It suits most uses.
+A fixed range avoids the short jump when the range changes. It has to include all values that you will apply.</string>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">voltage</string>
+        </property>
+       </widget>
+      </item>
+      <item row="9" column="2">
+       <widget class="QLabel" name="voltage_source_range_in_use_label">
+        <property name="toolTip">
+         <string>Range that the Keithley uses now, also when it chooses it itself.</string>
+        </property>
+        <property name="text">
+         <string/>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">voltage</string>
+        </property>
+       </widget>
+      </item>
+      <item row="10" column="0">
+       <widget class="QLabel" name="current_source_range_label">
+        <property name="toolTip">
+         <string>auto: the smallest range that includes the source value. It suits most uses.
+A fixed range avoids the short jump when the range changes. It has to include all values that you will apply.</string>
+        </property>
+        <property name="text">
+         <string>current source range</string>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">current</string>
+        </property>
+       </widget>
+      </item>
+      <item row="10" column="1">
+       <widget class="QComboBox" name="current_source_range_comboBox">
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+        <property name="toolTip">
+         <string>auto: the smallest range that includes the source value. It suits most uses.
+A fixed range avoids the short jump when the range changes. It has to include all values that you will apply.</string>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">current</string>
+        </property>
+       </widget>
+      </item>
+      <item row="10" column="2">
+       <widget class="QLabel" name="current_source_range_in_use_label">
+        <property name="toolTip">
+         <string>Range that the Keithley uses now, also when it chooses it itself.</string>
+        </property>
+        <property name="text">
+         <string/>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">current</string>
+        </property>
+       </widget>
+      </item>
+      <item row="11" column="0">
+       <widget class="QLabel" name="current_limit_label">
+        <property name="toolTip">
+         <string>Largest current, in either direction, that the voltage source lets through. It protects the sample.</string>
+        </property>
+        <property name="text">
+         <string>current limit</string>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">voltage</string>
+        </property>
+       </widget>
+      </item>
+      <item row="11" column="1">
+       <layout class="QHBoxLayout" name="current_limit_horizontalLayout">
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <property name="spacing">
+         <number>4</number>
+        </property>
+        <item>
+         <widget class="QDoubleSpinBox" name="current_limit_doubleSpinBox">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Ignored" vsizetype="Fixed">
+            <horstretch>1</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>Largest current, in either direction, that the voltage source lets through. It protects the sample.</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+          </property>
+          <property name="keyboardTracking">
+           <bool>false</bool>
+          </property>
+          <property name="decimals">
+           <number>3</number>
+          </property>
+          <property name="minimum">
+           <double>0.000000000000000</double>
+          </property>
+          <property name="maximum">
+           <double>3000000000.000000000000000</double>
+          </property>
+          <property name="singleStep">
+           <double>1.000000000000000</double>
+          </property>
+          <property name="value">
+           <double>100.000000000000000</double>
+          </property>
+          <property name="shown_for" stdset="0">
+           <string notr="true">voltage</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="current_limit_unit_comboBox">
+          <property name="toolTip">
+           <string>Unit of the value on the left. Changing it doesn't change the current.</string>
+          </property>
+          <property name="currentIndex">
+           <number>1</number>
+          </property>
+          <property name="shown_for" stdset="0">
+           <string notr="true">voltage</string>
+          </property>
+          <item>
+           <property name="text">
+            <string>nA</string>
+           </property>
+          </item>
+          <item>
+           <property name="text">
+            <string>µA</string>
+           </property>
+          </item>
+          <item>
+           <property name="text">
+            <string>mA</string>
+           </property>
+          </item>
+          <item>
+           <property name="text">
+            <string>A</string>
+           </property>
+          </item>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item row="12" column="0">
+       <widget class="QLabel" name="voltage_limit_label">
+        <property name="toolTip">
+         <string>Largest voltage, of either sign, that the current source applies. It protects the sample.</string>
+        </property>
+        <property name="text">
+         <string>voltage limit</string>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">current</string>
+        </property>
+       </widget>
+      </item>
+      <item row="12" column="1">
+       <widget class="QDoubleSpinBox" name="voltage_limit_doubleSpinBox">
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Ignored" vsizetype="Fixed">
+          <horstretch>1</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+        <property name="toolTip">
+         <string>Largest voltage, of either sign, that the current source applies. It protects the sample.</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+        </property>
+        <property name="keyboardTracking">
+         <bool>false</bool>
+        </property>
+        <property name="suffix">
+         <string> V</string>
+        </property>
+        <property name="decimals">
+         <number>3</number>
+        </property>
+        <property name="minimum">
+         <double>0.000000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>200.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>1.000000000000000</double>
+        </property>
+        <property name="value">
+         <double>20.000000000000000</double>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">current</string>
+        </property>
+       </widget>
+      </item>
+      <item row="13" column="0">
+       <widget class="QLabel" name="current_measure_range_label">
+        <property name="toolTip">
+         <string>auto, from 1 µA: finds the best range at each reading, down to 1 µA. It suits most uses.
+auto, from 100 nA: more accurate below 100 nA, but wait at least 50 ms after each change of voltage.
+A fixed range takes the same time at every reading. Larger currents show as "above range".</string>
+        </property>
+        <property name="text">
+         <string>current measure range</string>
+        </property>
+       </widget>
+      </item>
+      <item row="13" column="1">
+       <layout class="QHBoxLayout" name="current_measure_range_horizontalLayout">
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <property name="spacing">
+         <number>4</number>
+        </property>
+        <item>
+         <widget class="QComboBox" name="current_measure_range_comboBox">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>auto, from 1 µA: finds the best range at each reading, down to 1 µA. It suits most uses.
+auto, from 100 nA: more accurate below 100 nA, but wait at least 50 ms after each change of voltage.
+A fixed range takes the same time at every reading. Larger currents show as "above range".</string>
+          </property>
+          <property name="shown_for" stdset="0">
+           <string notr="true">voltage</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="current_measure_range_same_comboBox">
+          <property name="enabled">
+           <bool>false</bool>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>A channel always measures what it applies on its source range.</string>
+          </property>
+          <property name="shown_for" stdset="0">
+           <string notr="true">current</string>
+          </property>
+          <item>
+           <property name="text">
+            <string>= source range</string>
+           </property>
+          </item>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item row="13" column="2">
+       <widget class="QLabel" name="current_measure_range_in_use_label">
+        <property name="toolTip">
+         <string>Range that the Keithley uses now, also when it chooses it itself.</string>
+        </property>
+        <property name="text">
+         <string/>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">voltage</string>
+        </property>
+       </widget>
+      </item>
+      <item row="14" column="0">
+       <widget class="QLabel" name="voltage_measure_range_label">
+        <property name="toolTip">
+         <string>auto: finds the best range at each reading. It suits most uses.
+A fixed range takes the same time at every reading. Larger voltages show as "above range".</string>
+        </property>
+        <property name="text">
+         <string>voltage measure range</string>
+        </property>
+       </widget>
+      </item>
+      <item row="14" column="1">
+       <layout class="QHBoxLayout" name="voltage_measure_range_horizontalLayout">
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <property name="spacing">
+         <number>4</number>
+        </property>
+        <item>
+         <widget class="QComboBox" name="voltage_measure_range_comboBox">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>auto: finds the best range at each reading. It suits most uses.
+A fixed range takes the same time at every reading. Larger voltages show as "above range".</string>
+          </property>
+          <property name="shown_for" stdset="0">
+           <string notr="true">current</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="voltage_measure_range_same_comboBox">
+          <property name="enabled">
+           <bool>false</bool>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>A channel always measures what it applies on its source range.</string>
+          </property>
+          <property name="shown_for" stdset="0">
+           <string notr="true">voltage</string>
+          </property>
+          <item>
+           <property name="text">
+            <string>= source range</string>
+           </property>
+          </item>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item row="14" column="2">
+       <widget class="QLabel" name="voltage_measure_range_in_use_label">
+        <property name="toolTip">
+         <string>Range that the Keithley uses now, also when it chooses it itself.</string>
+        </property>
+        <property name="text">
+         <string/>
+        </property>
+        <property name="shown_for" stdset="0">
+         <string notr="true">current</string>
+        </property>
+       </widget>
+      </item>
+      <item row="15" column="0">
+       <widget class="QLabel" name="nplc_label">
+        <property name="toolTip">
+         <string>Duration of a reading in cycles of the power line, 20 ms each. From 0.001 to 25.
+1: the best choice in most cases. Whole numbers cancel the noise of the power line.
+Lower: faster and noisier. Higher: slower, with less noise.</string>
+        </property>
+        <property name="text">
+         <string>nplc</string>
+        </property>
+       </widget>
+      </item>
+      <item row="15" column="1">
+       <widget class="QDoubleSpinBox" name="nplc_doubleSpinBox">
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Ignored" vsizetype="Fixed">
+          <horstretch>1</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+        <property name="toolTip">
+         <string>Duration of a reading in cycles of the power line, 20 ms each. From 0.001 to 25.
+1: the best choice in most cases. Whole numbers cancel the noise of the power line.
+Lower: faster and noisier. Higher: slower, with less noise.</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+        </property>
+        <property name="keyboardTracking">
+         <bool>false</bool>
+        </property>
+        <property name="decimals">
+         <number>3</number>
+        </property>
+        <property name="minimum">
+         <double>0.001000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>25.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>1.000000000000000</double>
+        </property>
+        <property name="value">
+         <double>1.000000000000000</double>
+        </property>
+       </widget>
+      </item>
+      <item row="15" column="2">
+       <widget class="QLabel" name="nplc_duration_label">
+        <property name="toolTip">
+         <string>Duration of a reading in cycles of the power line, 20 ms each. From 0.001 to 25.
+1: the best choice in most cases. Whole numbers cancel the noise of the power line.
+Lower: faster and noisier. Higher: slower, with less noise.</string>
+        </property>
+        <property name="text">
+         <string>20 ms</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

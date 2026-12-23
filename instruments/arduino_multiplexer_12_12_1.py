@@ -208,17 +208,6 @@ class arduino_multiplexer_12_12_1_ui(interactive_ui):
         self.message_label.clear()
         self.read_state()
 
-    def show_message(self, text):
-        """
-        Shows text in red under the buttons. Qt doesn't make a window taller when a word-wrapped label needs more lines,
-        and squeezes the other widgets instead, so the window is made taller here by the height the label lacks.
-        """
-        self.message_label.setText(text)
-        missing_height = self.message_label.heightForWidth(self.message_label.width()) - self.message_label.height()
-        if missing_height > 0:
-            window = self.window()
-            window.resize(window.width(), window.height() + missing_height)
-
     def channel_settings(self):
         """ settings of this window in the experiment planner: one per channel """
         return [multiplexer_channel_setting(self, channel) for channel in self.multiplexer.channel_pins]
