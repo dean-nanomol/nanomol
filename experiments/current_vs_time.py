@@ -55,6 +55,10 @@ class current_vs_time(transistor_experiment):
         voltages = self.get_voltages()
         return self.smu_problems([(ch, {'V_' + label: voltages[label]}) for label, ch in self.get_channels().items()])
 
+    def expected_duration(self):
+        duration = self.duration    # read only once, as it can be changed at any moment
+        return math.inf if duration == -1 else duration
+
     def measure(self):
         self.live_plot.clear()
         self.live_plot.new_curve()
@@ -67,8 +71,7 @@ class current_vs_time(transistor_experiment):
         number_of_points = 0
         while self.measurement_is_running:
             now = time.perf_counter()
-            duration = self.duration    # read only once, as it can be changed at any moment
-            end_time = math.inf if duration == -1 else self.first_point_time + duration
+            end_time = self.first_point_time + self.expected_duration()
             self.set_remaining_time(end_time - now)
             if now >= end_time:
                 break

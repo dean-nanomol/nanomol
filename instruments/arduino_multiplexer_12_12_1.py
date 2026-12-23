@@ -238,7 +238,7 @@ class multiplexer_channel_setting():
         self.channel = channel
         self.name = 'channel_{}'.format(channel)
         self.label = 'channel {}'.format(channel)
-        self.default = 'off'  # value for new actions, set by the planner to the current value
+        self.default = None     # value for new actions, set by the planner to the current value
         channel_pins = self.multiplexer.channel_pins[channel]
         if len(channel_pins) == 1:
             self.editor_tooltip = 'off, or pin {}, the only pin of channel {}'.format(channel_pins[0], channel)
@@ -333,11 +333,8 @@ class multiplexer_channel_setting():
         return editor.currentText()
 
     def write_editor(self, editor, value):
-        """ returns False if value is not valid for this setting, and leaves the editor unchanged """
-        if not isinstance(value, str) or self.problem(value) is not None:
-            return False
-        editor.setEditText(format_pins(self.parse(value)))
-        return True
+        """ raises an error if value is not valid for this setting, and leaves the editor unchanged """
+        editor.setEditText(format_pins(self.parse(str(value))))
 
 
 if __name__ == "__main__":

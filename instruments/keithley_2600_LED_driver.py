@@ -94,10 +94,16 @@ class keithley_2600_LED_driver_ui(interactive_ui):
 
     def show_reading(self, current, voltage, compliance):
         """ see measure of the Keithley. Shows nothing while the light is off """
-        self.measured_current_label.setText(format_value(current, 'A') if self.output else '')
-        self.measured_voltage_label.setText(format_value(voltage, 'V') if self.output else '')
-        limit = 'voltage' if self.source == 'constant_current' else 'current'
-        self.show_message('The LED is at its {} limit.'.format(limit) if self.output and compliance else '')
+        current_text, voltage_text = '', ''
+        if self.output:
+            current_text, voltage_text = format_value(current, 'A'), format_value(voltage, 'V')
+            if compliance and self.source == 'constant_current':
+                voltage_text += ', at its limit'
+            elif compliance:
+                current_text += ', at its limit'
+        self.measured_current_label.setText(current_text)
+        self.measured_voltage_label.setText(voltage_text)
+        self.show_message('')
 
     def show_usage(self):
         """ locks what can't be changed during a measurement. After it, continues with the light set in the window """

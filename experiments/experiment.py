@@ -39,6 +39,7 @@ class experiment(interactive_ui):
     - measurement_type, a name saved with each measurement, also in the name of its group.
     - changeable_settings, the names of the settings that can still be changed during a measurement, if any.
     - setting_problems(), if some settings can prevent a measurement.
+    - expected_duration(), how long a measurement takes with the present settings.
     - prepare(), if the smu needs settings of its own for the measurement. The settings of the smu are saved after it.
     - measure(), the measurement itself. It has to return soon after measurement_is_running becomes False, and calls
       set_remaining_time() from time to time.
@@ -126,6 +127,10 @@ class experiment(interactive_ui):
     def setting_problems(self):
         """ returns what prevents a measurement with the present settings, as a list of texts for the user """
         return []
+
+    def expected_duration(self):
+        """ duration of a measurement with the present settings, in s. math.inf if it only ends when it is stopped """
+        raise NotImplementedError
 
     def smu_problems(self, voltages):
         """

@@ -28,11 +28,13 @@ class wait(experiment):
     def __init__(self, datafile):
         super().__init__(smu=None, datafile=datafile)
 
+    def expected_duration(self):
+        wait_time = self.wait_time      # read only once, as it can be changed from the main thread at any moment
+        return math.inf if wait_time < 0 else wait_time
+
     def measure(self):
         while self.measurement_is_running:
-            # read the wait time only once, as it can be changed from the main thread at any moment
-            wait_time = self.wait_time
-            remaining_time = math.inf if wait_time < 0 else self.start_time + wait_time - time.perf_counter()
+            remaining_time = self.start_time + self.expected_duration() - time.perf_counter()
             self.set_remaining_time(remaining_time)
             if remaining_time <= 0:
                 break

@@ -44,7 +44,8 @@ from nanomol.utils.hdf5_viewer import hdf5_viewer
 instrument_line = namedtuple('instrument_line', 'driver menus window planner_action recorded_as', defaults=[None, None])
 instrument_lines = {
     'smu': instrument_line(keithley_2600, ['smu'], keithley_2600_ui, 'smu settings'),
-    'smu as LED driver': instrument_line(keithley_2600, ['LED smu'], keithley_2600_LED_driver_ui, recorded_as='LED'),
+    'smu as LED driver': instrument_line(keithley_2600, ['LED smu'], keithley_2600_LED_driver_ui,
+                                         'LED settings', recorded_as='LED'),
     'multiplexer': instrument_line(arduino_multiplexer_12_12_1, ['multiplexer'], arduino_multiplexer_12_12_1_ui,
                                    'multiplexer set active pins', recorded_as='multiplexer'),
     'shutters': instrument_line(arduino_shutter_controller, ['shutters'], arduino_shutter_controller_ui),
@@ -354,7 +355,7 @@ class experiment_launcher(QtWidgets.QWidget):
             actions = {line.planner_action: self.windows[name] for name, line in ticked_lines.items()
                        if line.planner_action is not None}
             self.windows['experiment planner'] = experiment_planner(
-                self.datafile, {**actions, 'wait': self.windows['wait']}, instruments=list(self.connected.values()))
+                self.datafile, {**actions, 'wait': self.windows['wait']})
 
     def recorded_instruments(self):
         """ returns {name with which it is recorded: window} of the instruments that the experiments record """

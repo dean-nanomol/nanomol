@@ -43,10 +43,21 @@ class transistor_curves(transistor_experiment):
                 problems.append('V_{0}_min is above V_{0}_max.'.format(label))
         return problems
 
-    def prepare(self):
-        super().prepare()
+    def calculate_curves(self):
+        """ the voltages and durations of a measurement with the present settings """
         self.sweep_voltages = self.get_voltages(self.sweep_label, self.sweep_direction, self.sweep_mode)
         self.curve_voltages = self.get_voltages(self.curve_label, self.curve_direction, self.curve_mode)
+        self.number_of_curves = self.sweep_voltages.size * self.N_measurements
+        self.point_duration = max(self.time_per_point, self.minimum_time_per_point())
+        self.curve_duration = self.wait_before_first_point + self.curve_voltages.size * self.point_duration
+
+    def expected_duration(self):
+        self.calculate_curves()
+        return self.number_of_curves * (self.curve_duration + self.delay_between_curves) - self.delay_between_curves
+
+    def prepare(self):
+        super().prepare()
+        self.calculate_curves()
         settings = self.smu.get_settings()
         for label, voltages in ((self.sweep_label, self.sweep_voltages), (self.curve_label, self.curve_voltages)):
             ch = self.channels[label]
@@ -64,12 +75,9 @@ class transistor_curves(transistor_experiment):
         self.channels_with_auto_range = []
 
     def measure(self):
-        self.number_of_curves = self.sweep_voltages.size * self.N_measurements
         self.live_plot.clear(number_of_curves=self.number_of_curves)
-        self.point_duration = max(self.time_per_point, self.minimum_time_per_point())
-        self.curve_duration = self.wait_before_first_point + self.curve_voltages.size * self.point_duration
         self.curves_left = self.number_of_curves
-        self.set_remaining_time(self.curve_duration + self.get_time_after_curve())
+        self.set_remaining_time(self.expected_duration())
         for measurement_counter in range(self.N_measurements):
             for sweep_voltage in self.sweep_voltages:
                 self.measure_curve(sweep_voltage, measurement_counter)

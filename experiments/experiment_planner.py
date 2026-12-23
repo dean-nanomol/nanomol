@@ -8,273 +8,207 @@ own settings, and can be repeated a number of times. Groups are run from top to 
 The planner does not measure anything itself. Each action type is one of the existing windows
 (transistor_transfer, transistor_output, current_vs_time, wait, keithley_2600_ui, ...). There are two kinds
 of actions:
-    - measurement actions: the planner copies the settings of the table row into the experiment window,
-      starts the measurement, waits until it has finished, and moves on to the next action.
-    - settings actions, e.g. instrument settings or the multiplexer: the planner copies the settings
-      into the window, which sends them to the instrument as when a user changes its widgets, then
-      moves on to the next action. Settings defined by the window itself, like the multiplexer channels,
-      send their values to the instrument directly.
+    - measurement actions, in the windows of experiments: the planner copies the settings of the table row into
+      the window, starts the measurement, and moves on to the next action when the window says that it has ended.
+    - settings actions, in the windows of instruments: the planner copies the settings into the window, which
+      sends them to the instrument as when a user changes its widgets, then moves on to the next action.
+Before a plan starts, its settings are tried in the windows without measuring, see check_plan().
 
-To make a new window available in the planner, pass it in the experiments dictionary when creating
-the planner. Its settings are the widgets named as in interactive_ui (e.g. V_GS_doubleSpinBox), found
-automatically. A measurement window must also have:
-    - measurement_type, the name of the measurement in the datafile
-    - start_measurement(data_group) to start the measurement in a thread and save data in data_group
-    - stop_measurement()
-    - measurement_is_running flag and measurement_thread attribute
-Any other window is a settings action. Labels, order and default values of the settings can be adjusted
-in settings_hints below.
+To make a new window available in the planner, pass it in the experiments dictionary when creating the planner.
+The window of an experiment has to be a subclass of experiment, and that of an instrument a subclass of
+interactive_ui that shows its errors in message_label. The settings are the widgets that connect_widgets_by_name()
+finds, in the same order as in the window. If a window needs something else, it goes in settings_hints below.
 """
 
 import json
+import math
 import os
 import re
-import sys
-import threading
 import time
 import traceback
 from PyQt6 import QtWidgets
 from PyQt6.QtCore import Qt, QTimer, QRect, QSize, QPoint
 from PyQt6.QtGui import QFont, QPalette
 
-# Optional hints on how to show the settings of each experiment, by experiment class name.
-# labels : setting name -> label shown in the table. Settings without a label use their name.
-# order : settings shown first, in this order. All other settings follow in the order of the experiment window.
-# hidden : settings not shown in the table. They stay as they are set in the experiment window.
-# defaults : setting name -> value used for a new action. Settings without a default use the value that
-#            the experiment window has when the planner is created.
-# settings : function(window) returning the list of settings, instead of finding them from the widget names. Each
+# Labels in the table of the settings whose name is not enough, for example because it needs a unit
+setting_labels = {
+    'V_DS': 'V_DS [V]', 'V_DS_min': 'V_DS min [V]', 'V_DS_max': 'V_DS max [V]', 'V_DS_step': 'V_DS step [V]',
+    'V_GS': 'V_GS [V]', 'V_GS_min': 'V_GS min [V]', 'V_GS_max': 'V_GS max [V]', 'V_GS_step': 'V_GS step [V]',
+    'N_measurements': 'number of measurements',
+    'wait_before_first_point': 'wait before first point [s]',
+    'time_per_point': 'time per point [s]',
+    'wait_before_reading': 'wait before reading [s]',
+    'delay_between_curves': 'delay between curves [s]',
+    'duration': 'duration [s] (-1: until skipped)',
+    'wait_time': 'wait time [s] (-1: until skipped)',
+    'pulse_on_time': 'pulse time ON [s]',
+    'pulse_off_time': 'pulse time OFF [s]',
+    'constant_current_mA': 'constant current [mA]',
+    'constant_voltage': 'constant voltage [V]',
+    'voltage_limit': 'voltage limit [V]',
+    'current_limit_mA': 'current limit [mA]',
+    }
+
+# What some windows need, by class name.
+# defaults : setting name -> value for a new action, instead of the value in the window when the planner is created.
+# order : settings that go first, in the table and when they are sent. The others follow, in the order of the window.
+# settings : function(window) returning the list of settings, instead of those of connect_widgets_by_name(). Each
 #            setting needs the methods of experiment_setting, e.g. multiplexer_channel_setting in the multiplexer module.
-# record_in_measurements : the current settings of this window are saved as attributes of the hdf5 group of
-#         every measurement action, named <record_in_measurements>_<setting name>.
-# duration : function(settings) returning the duration in s of an action with these settings ({setting name: value}),
-#            or None if it is not known in advance. Used to estimate the time left, instead of the average time of
-#            the actions of the same type already run.
+# try_first : True for the window of an instrument whose settings are also sent and restored in check_plan(). Only for
+#             settings that do nothing to the sample, unlike the pins of a multiplexer.
+# at_the_end : setting name -> value that is sent at the end of each plan that used the window, however it ended, as
+#              nobody may be there then, and Python doesn't turn anything off if its console is just closed later.
+voltage_loops = ['V_DS_min', 'V_DS_max', 'V_DS_step', 'V_GS_min', 'V_GS_max', 'V_GS_step']
 settings_hints = {
-    'transistor_transfer': {
-        'labels': {'V_DS_min': 'V_DS min [V]',
-                   'V_DS_max': 'V_DS max [V]',
-                   'V_DS_step': 'V_DS step [V]',
-                   'V_GS_min': 'V_GS min [V]',
-                   'V_GS_max': 'V_GS max [V]',
-                   'V_GS_step': 'V_GS step [V]',
-                   'wait_before_first_point': 'wait before first point [s]',
-                   'time_per_point': 'time per point [s]',
-                   'wait_before_reading': 'wait before reading [s]',
-                   'delay_between_curves': 'delay between curves [s]',
-                   'GS_channel': 'GS channel',
-                   'DS_channel': 'DS channel',
-                   'N_measurements': 'number of transfers'},
-        'order': ['V_DS_min', 'V_DS_max', 'V_DS_step',
-                  'V_GS_min', 'V_GS_max', 'V_GS_step',
-                  'wait_before_first_point', 'time_per_point', 'wait_before_reading', 'delay_between_curves',
-                  'sweep_direction', 'sweep_mode', 'curve_direction', 'curve_mode',
-                  'GS_channel', 'DS_channel',
-                  'description', 'N_measurements'],
-        'hidden': ['log_scale'],
-        },
-    'transistor_output': {
-        'labels': {'V_DS_min': 'V_DS min [V]',
-                   'V_DS_max': 'V_DS max [V]',
-                   'V_DS_step': 'V_DS step [V]',
-                   'V_GS_min': 'V_GS min [V]',
-                   'V_GS_max': 'V_GS max [V]',
-                   'V_GS_step': 'V_GS step [V]',
-                   'wait_before_first_point': 'wait before first point [s]',
-                   'time_per_point': 'time per point [s]',
-                   'wait_before_reading': 'wait before reading [s]',
-                   'delay_between_curves': 'delay between curves [s]',
-                   'GS_channel': 'GS channel',
-                   'DS_channel': 'DS channel',
-                   'N_measurements': 'number of outputs'},
-        'order': ['V_DS_min', 'V_DS_max', 'V_DS_step',
-                  'V_GS_min', 'V_GS_max', 'V_GS_step',
-                  'wait_before_first_point', 'time_per_point', 'wait_before_reading', 'delay_between_curves',
-                  'sweep_direction', 'sweep_mode', 'curve_direction', 'curve_mode',
-                  'GS_channel', 'DS_channel',
-                  'description', 'N_measurements'],
-        },
-    'current_vs_time': {
-        'labels': {'V_GS': 'V_GS [V]',
-                   'V_DS': 'V_DS [V]',
-                   'duration': 'duration [s] (-1: until skipped)',
-                   'time_per_point': 'time per point [s]',
-                   'GS_channel': 'GS channel',
-                   'DS_channel': 'DS channel'},
-        'order': ['V_GS', 'V_DS', 'duration', 'time_per_point', 'GS_channel', 'DS_channel', 'description'],
-        # in the experiment window the default duration is -1, which runs until stopped manually
-        'defaults': {'duration': 60.0},
-        },
-    'wait': {
-        'labels': {'wait_time': 'wait time [s] (-1: until skipped)'},
-        'order': ['wait_time', 'description'],
-        # a wait time of -1 waits until the action is skipped: its duration is not known
-        'duration': lambda settings: settings['wait_time'] if settings['wait_time'] >= 0 else None,
-        },
-    'keithley_2600_ui': {
-        'settings': lambda window: keithley_settings(window),
-        },
-    'arduino_multiplexer_12_12_1_ui': {
-        'settings': lambda window: window.channel_settings(),
-        'record_in_measurements': 'multiplexer',
-        },
+    'transistor_transfer': {'order': voltage_loops},
+    'transistor_output': {'order': voltage_loops},
+    # in its window the default duration is -1, which measures until stopped
+    'current_vs_time': {'defaults': {'duration': 60.0}},
+    'keithley_2600_ui': {'settings': lambda window: keithley_settings(window), 'try_first': True},
+    # the ranges first, as they limit the current. The light goes last, so that it is switched on with its new current
+    'keithley_2600_LED_driver_ui': {'order': [
+        'voltage_range', 'current_range', 'voltage_limit', 'current_limit_mA', 'source', 'constant_current_mA',
+        'constant_voltage', 'pulse_on_time', 'pulse_off_time'], 'at_the_end': {'light': 'off'}},
+    'arduino_multiplexer_12_12_1_ui': {'settings': lambda window: window.channel_settings()},
     }
 
 
 class experiment_setting():
     """
-    One setting of an experiment, linked to the widget(s) of the experiment window that control it.
-    Reads and writes the value in the experiment window, and creates editor widgets for the planner table.
-
-    kind : str
-        'float' (QDoubleSpinBox), 'int' (QSpinBox), 'text' (QLineEdit), 'choice' (QComboBox),
-        'bool' (QCheckBox), 'option' (group of QRadioButton)
+    One setting of a window. Reads and writes its value in the window, and creates editors for it in the planner table.
     """
 
-    widget_name_endings = ['doublespinbox', 'spinbox', 'lineedit', 'combobox', 'checkbox', 'radiobutton']
-
-    def __init__(self, name, label, kind, widgets):
-        self.name = name
-        self.label = label
-        self.kind = kind
-        self.widgets = widgets  # list of widgets in the experiment window. More than one only for 'option'
-        self.default = None  # value for new actions, set in get_experiment_settings()
-
-    @classmethod
-    def strip_widget_type(cls, widget_name):
-        """ V_GS_doubleSpinBox -> V_GS, as in interactive_ui.connect_widgets_by_name() """
-        widget_name_parsed = widget_name.rsplit(sep='_', maxsplit=1)
-        if len(widget_name_parsed) == 2 and widget_name_parsed[-1].lower() in cls.widget_name_endings:
-            return widget_name_parsed[0]
-        return widget_name
-
-    def option_value(self, radiobutton):
-        """ value that a radio button stands for: curve_mode_loop_radioButton of the setting curve_mode -> loop """
-        return self.strip_widget_type(radiobutton.objectName()).removeprefix(self.name + '_')
+    def __init__(self, window, attribute, name_prefix='', label_prefix=''):
+        """
+        window : interactive_ui
+        attribute : str
+            name of the setting in the window, see interactive_ui.connect_widgets_by_name()
+        name_prefix, label_prefix : str, optional
+            to tell apart settings that have the same name in several parts of a window
+        """
+        self.window = window
+        self.attribute = attribute
+        self.name = name_prefix + attribute
+        self.label = label_prefix + setting_labels.get(attribute, default_label(attribute))
+        # more than one only for radio buttons
+        self.widgets = [widget for widget, name in window.connected_widgets.items() if name == attribute]
+        self.default = None     # value for new actions, set in get_experiment_settings()
 
     def get_value(self):
-        """ read the current value from the experiment window """
-        widget = self.widgets[0]
-        if self.kind in ['float', 'int']:
-            return widget.value()
-        elif self.kind == 'text':
-            return widget.text()
-        elif self.kind == 'choice':
-            return widget.currentText()
-        elif self.kind == 'bool':
-            return widget.isChecked()
-        elif self.kind == 'option':
-            for radiobutton in self.widgets:
-                if radiobutton.isChecked():
-                    return self.option_value(radiobutton)
-            return self.option_value(self.widgets[0])
+        """ the current value in the window """
+        return getattr(self.window, self.attribute)
 
     def set_value(self, value):
-        """ write a value to the experiment window, as if the user had changed the widget """
+        """ writes a value in the window, as if the user had changed it. Raises an error if the window changes it """
         widget = self.widgets[0]
-        if self.kind in ['float', 'int']:
-            widget.setValue(value)
-        elif self.kind == 'text':
-            widget.setText(value)
-        elif self.kind == 'choice':
-            widget.setCurrentText(value)
-        elif self.kind == 'bool':
-            widget.setChecked(value)
-        elif self.kind == 'option':
+        if isinstance(widget, QtWidgets.QRadioButton):
             for radiobutton in self.widgets:
-                if self.option_value(radiobutton) == value:
-                    radiobutton.setChecked(True)
-                    # experiments update their attributes when a radiobutton is clicked
-                    radiobutton.clicked.emit(True)
+                radiobutton.setChecked(self.window.radiobutton_value(radiobutton) == value)
+        elif isinstance(widget, QtWidgets.QComboBox):
+            widget.setCurrentText(value)
+        elif isinstance(widget, QtWidgets.QLineEdit):
+            widget.setText(value)
+        else:
+            widget.setValue(value)
+        check_accepted(value, self.get_value())
 
-    def choices(self):
-        """ options of a 'choice' setting, as shown in its drop-down menu """
+    def options(self):
+        """ {value: text shown in the window} of radio buttons and drop-down menus, empty for other widgets """
         widget = self.widgets[0]
-        return [widget.itemText(i) for i in range(widget.count())]
+        if isinstance(widget, QtWidgets.QRadioButton):
+            return {self.window.radiobutton_value(radiobutton): radiobutton.text() for radiobutton in self.widgets}
+        if isinstance(widget, QtWidgets.QComboBox):
+            return {widget.itemText(index): widget.itemText(index) for index in range(widget.count())}
+        return {}
 
     def create_editor(self):
         """
         Returns
         editor : QWidget
-            new widget to edit this setting in the planner table, with the same limits and options
-            as the widget in the experiment window
+            new widget to edit this setting in the planner table, with the same limits and options as in the window
         """
         widget = self.widgets[0]
-        if self.kind == 'float':
-            editor = QtWidgets.QDoubleSpinBox()
-            editor.setDecimals(widget.decimals())
-            editor.setRange(widget.minimum(), widget.maximum())
-            editor.setSingleStep(widget.singleStep())
-        elif self.kind == 'int':
-            editor = QtWidgets.QSpinBox()
-            editor.setRange(widget.minimum(), widget.maximum())
-            editor.setSingleStep(widget.singleStep())
-        elif self.kind == 'text':
+        options = self.options()
+        if options:
+            editor = QtWidgets.QComboBox()
+            for value, text in options.items():
+                editor.addItem(text, value)
+        elif isinstance(widget, QtWidgets.QLineEdit):
             editor = QtWidgets.QLineEdit()
             editor.setFixedWidth(130)
-        elif self.kind == 'choice':
-            editor = QtWidgets.QComboBox()
-            editor.addItems(self.choices())
-        elif self.kind == 'bool':
-            editor = QtWidgets.QCheckBox()
-        elif self.kind == 'option':
-            editor = QtWidgets.QComboBox()
-            for radiobutton in self.widgets:
-                editor.addItem(radiobutton.text(), self.option_value(radiobutton))
-        if self.kind in ['float', 'int', 'choice', 'option']:
-            # do not change values by accident when scrolling the table with the mouse wheel
-            editor.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            editor.wheelEvent = lambda event: event.ignore()
+        else:
+            editor = type(widget)()     # QSpinBox or QDoubleSpinBox
+            for name in ('decimals', 'minimum', 'maximum', 'singleStep'):
+                editor.setProperty(name, widget.property(name))
+        editor.setToolTip(widget.toolTip())
+        ignore_mouse_wheel(editor)
         self.write_editor(editor, self.default)
         return editor
 
     def problem(self, value):
         """
         Returns what is wrong with value, or None if this setting accepts it. Always None here: these editors only
-        hold values that the widget in the experiment window accepts too. Settings whose editor takes any text,
-        e.g. multiplexer_channel_setting, say here what is wrong with it.
+        hold values that the widget in the window accepts too. Settings whose editor takes any text, e.g.
+        multiplexer_channel_setting, say here what is wrong with it.
         """
         return None
 
     def read_editor(self, editor):
-        if self.kind in ['float', 'int']:
-            return editor.value()
-        elif self.kind == 'text':
-            return editor.text()
-        elif self.kind == 'choice':
-            return editor.currentText()
-        elif self.kind == 'bool':
-            return editor.isChecked()
-        elif self.kind == 'option':
+        if isinstance(editor, QtWidgets.QComboBox):
             return editor.currentData()
+        if isinstance(editor, QtWidgets.QLineEdit):
+            return editor.text()
+        return editor.value()
 
     def write_editor(self, editor, value):
-        """ returns False if value is not valid for this setting, and leaves the editor unchanged """
-        try:
-            if self.kind in ['float', 'int']:
-                editor.setValue(value)
-            elif self.kind == 'text':
-                editor.setText(value)
-            elif self.kind == 'choice':
-                if editor.findText(value) < 0:
-                    return False
-                editor.setCurrentText(value)
-            elif self.kind == 'bool':
-                editor.setChecked(bool(value))
-            elif self.kind == 'option':
-                if editor.findData(value) < 0:
-                    return False
-                editor.setCurrentIndex(editor.findData(value))
-        except TypeError:
-            return False
-        return True
+        """ raises an error if value is not possible. The editor then has the closest value, or keeps the one it had """
+        if isinstance(editor, QtWidgets.QComboBox):
+            index = editor.findData(value)
+            if index < 0:
+                raise ValueError('{} is not one of its options'.format(value))
+            editor.setCurrentIndex(index)
+        elif isinstance(editor, QtWidgets.QLineEdit):
+            editor.setText(value)
+        else:
+            editor.setValue(value)
+        check_accepted(value, self.read_editor(editor))
 
 
-def format_duration(seconds):
-    """ duration in s as h:mm:ss, e.g. 3725 -> '1:02:05' """
-    minutes, seconds = divmod(int(round(seconds)), 60)
-    hours, minutes = divmod(minutes, 60)
-    return '{}:{:02d}:{:02d}'.format(hours, minutes, seconds)
+class keithley_current_limit_setting(experiment_setting):
+    """ The current limit in µA, as one setting. In the window of the Keithley it is a number and its unit """
+
+    def __init__(self, window, name_prefix='', label_prefix=''):
+        super().__init__(window, 'current_limit', name_prefix, label_prefix)
+        self.name += '_uA'
+        self.label += ' [µA]'
+
+    def get_value(self):
+        return self.window.currents['current_limit'] * 1e6
+
+    def set_value(self, value):
+        self.window.current_limit_unit_comboBox.setCurrentText('µA')
+        super().set_value(value)
+
+    def create_editor(self):
+        editor = super().create_editor()
+        editor.setMaximum(max(self.window.keithley.current_ranges) * 1e6)
+        return editor
+
+
+def check_accepted(value, accepted_value):
+    """ raises an error if a widget that was given value has another one now, e.g. its maximum """
+    if isinstance(accepted_value, (int, float)):
+        is_accepted = math.isclose(value, accepted_value, rel_tol=1e-5, abs_tol=1e-9)
+    else:
+        is_accepted = value == accepted_value
+    if not is_accepted:
+        raise ValueError('{} is not possible, changed to {}'.format(value, accepted_value))
+
+
+def ignore_mouse_wheel(editor):
+    """ so that values don't change by accident when scrolling the table """
+    editor.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    editor.wheelEvent = lambda event: event.ignore()
 
 
 def format_clock_time(timestamp):
@@ -285,70 +219,21 @@ def format_clock_time(timestamp):
     return time.strftime('%a %d %b %H:%M', local_time)
 
 
-def is_measurement_action(experiment):
+def is_measurement_action(window):
     """ measurement actions start a measurement, all other actions only change settings """
-    return hasattr(experiment, 'start_measurement')
+    return hasattr(window, 'start_measurement')
 
 
-def get_experiment_settings(experiment):
-    """
-    Find the settings of an experiment from the widgets of its window.
-
-    experiment : QWidget
-        experiment window, usually created from a .ui file
-
-    Returns
-    settings : list of experiment_setting
-    """
-    hints = settings_hints.get(type(experiment).__name__, {})
-    labels = hints.get('labels', {})
+def get_experiment_settings(window):
+    """ returns the settings of a window that the planner shows, as a list of experiment_setting """
+    hints = settings_hints.get(type(window).__name__, {})
     if 'settings' in hints:
-        settings = {setting.name: setting for setting in hints['settings'](experiment)}
+        settings = hints['settings'](window)
     else:
-        settings = find_widget_settings(experiment, labels)
-    for name, setting in settings.items():
-        setting.default = hints.get('defaults', {}).get(name, setting.get_value())
-    names = [name for name in hints.get('order', []) if name in settings]
-    names += [name for name in settings if name not in names]
-    return [settings[name] for name in names if name not in hints.get('hidden', [])]
-
-
-def find_widget_settings(experiment, labels):
-    """
-    Find the settings of an experiment from the names of the widgets of its window.
-
-    Returns
-    settings : dict
-        {setting name: experiment_setting}, in the order of the widgets in the window
-    """
-    widget_kinds = [(QtWidgets.QDoubleSpinBox, 'float'), (QtWidgets.QSpinBox, 'int'), (QtWidgets.QLineEdit, 'text'),
-                    (QtWidgets.QComboBox, 'choice'), (QtWidgets.QCheckBox, 'bool')]
-    settings = {}  # setting name : experiment_setting
-    radiobutton_groups = {}  # button group or parent widget : experiment_setting
-    for widget in experiment.findChildren(QtWidgets.QWidget):
-        widget_name = widget.objectName()
-        if widget_name == '' or getattr(experiment, widget_name, None) is not widget:
-            # only widgets defined in the experiment ui, not e.g. widgets inside plots
-            continue
-        if isinstance(widget, QtWidgets.QRadioButton):
-            # radiobuttons of the same group are one setting
-            group = widget.group() if widget.group() is not None else widget.parentWidget()
-            if group in radiobutton_groups:
-                radiobutton_groups[group].widgets.append(widget)
-                continue
-            if isinstance(widget.parentWidget(), QtWidgets.QGroupBox):
-                name = widget.parentWidget().title().strip().replace(' ', '_')
-            else:
-                name = experiment_setting.strip_widget_type(widget_name)
-            setting = experiment_setting(name, labels.get(name, name.replace('_', ' ')), 'option', [widget])
-            radiobutton_groups[group] = setting
-            settings[name] = setting
-            continue
-        for widget_type, kind in widget_kinds:
-            if isinstance(widget, widget_type):
-                name = experiment_setting.strip_widget_type(widget_name)
-                settings[name] = experiment_setting(name, labels.get(name, default_label(name)), kind, [widget])
-                break
+        names = dict.fromkeys([*hints.get('order', []), *window.connected_widgets.values()])    # each only once
+        settings = [experiment_setting(window, name) for name in names]
+    for setting in settings:
+        setting.default = hints.get('defaults', {}).get(setting.name, setting.get_value())
     return settings
 
 
@@ -362,16 +247,13 @@ def keithley_settings(window):
     Returns
     settings : list of experiment_setting
     """
-    # the unit goes before its value: when the unit changes, the window shows the same current in the new unit
-    names = ['voltage_source_range', 'current_limit_unit', 'current_limit', 'current_measure_range', 'nplc']
     settings = []
     for ch, channel_ui in window.channel_uis.items():
-        channel_settings = find_widget_settings(channel_ui, labels={})    # same names in each channel
-        for name in names:
-            setting = channel_settings[name]
-            setting.name = '{}_{}'.format(ch, name)
-            setting.label = '{}: {}'.format(ch.upper(), setting.label)
-            settings.append(setting)
+        prefixes = ch + '_', ch.upper() + ': '
+        settings += [experiment_setting(channel_ui, 'voltage_source_range', *prefixes),
+                     keithley_current_limit_setting(channel_ui, *prefixes),
+                     experiment_setting(channel_ui, 'current_measure_range', *prefixes),
+                     experiment_setting(channel_ui, 'nplc', *prefixes)]
     return settings
 
 
@@ -480,8 +362,7 @@ class action_row(QtWidgets.QFrame):
         action_cell_layout.setSpacing(4)
         self.action_comboBox = QtWidgets.QComboBox()
         self.action_comboBox.addItems(self.planner.experiments.keys())
-        self.action_comboBox.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.action_comboBox.wheelEvent = lambda event: event.ignore()
+        ignore_mouse_wheel(self.action_comboBox)
         action_cell_layout.addWidget(self.action_comboBox)
         buttons_layout = QtWidgets.QHBoxLayout()
         buttons_layout.setSpacing(2)
@@ -504,8 +385,7 @@ class action_row(QtWidgets.QFrame):
         self.settings_layout = flow_layout(self.settings_cell, spacing=8)
         self.settings_layout.setContentsMargins(6, 4, 6, 6)
         layout.addWidget(self.settings_cell, stretch=1)
-        # settings of action that could not be applied, see set_action()
-        self.problems = []
+        self.problems = []      # see set_action()
         if action is not None:
             self.problems = self.set_action(action)
         else:
@@ -545,21 +425,36 @@ class action_row(QtWidgets.QFrame):
             label.setFont(label_font)
             setting_layout.addWidget(label)
             setting_layout.addWidget(editor)
-            setting_widget.setToolTip(setting.label)
             self.settings_layout.addWidget(setting_widget)
             self.editors[setting.name] = (setting, editor)
 
     def load_from_window(self):
         """ copy the current settings of the window of the action into this row """
-        action_name = self.action_comboBox.currentText()
+        values = {name: setting.get_value() for name, (setting, editor) in self.editors.items()}
+        problems = self.set_values(values)
+        self.planner.log('loaded settings of {} from its window'.format(self.action_comboBox.currentText()))
+        self.planner.log_problems(problems)
+
+    def set_values(self, values):
+        """
+        values : dict
+            {setting name: value}. The other settings stay as they are
+
+        Returns
+        problems : list of str
+            settings that are not possible, for example because the experiment no longer has them
+        """
         problems = []
-        for name, (setting, editor) in self.editors.items():
-            value = setting.get_value()
-            if not setting.write_editor(editor, value):
-                problems.append('{}: value {} of {} cannot be set in the planner'.format(action_name, value, name))
-        self.planner.log('loaded settings of {} from its window'.format(action_name))
-        for problem in problems:
-            self.planner.log('    not loaded: {}'.format(problem))
+        for name, value in values.items():
+            if name not in self.editors:
+                problems.append('{}, {}: there is no such setting'.format(self.action_comboBox.currentText(), name))
+                continue
+            setting, editor = self.editors[name]
+            try:
+                setting.write_editor(editor, value)
+            except (TypeError, ValueError) as error:
+                problems.append('{}, {}: {}'.format(self.action_comboBox.currentText(), setting.label, error))
+        return problems
 
     def get_action(self):
         """
@@ -590,19 +485,11 @@ class action_row(QtWidgets.QFrame):
 
         Returns
         problems : list of str
-            settings that could not be applied, for example because the experiment no longer has them
+            see set_values()
         """
-        problems = []
         self.action_comboBox.setCurrentText(action['action'])
         self.setup_settings()
-        for name, value in action.get('settings', {}).items():
-            if name not in self.editors:
-                problems.append('{}: unknown setting {}'.format(action['action'], name))
-            else:
-                setting, editor = self.editors[name]
-                if not setting.write_editor(editor, value):
-                    problems.append('{}: invalid value {} for {}'.format(action['action'], value, name))
-        return problems
+        return self.set_values(action.get('settings', {}))
 
     def set_active(self, active):
         """ highlight the row while its measurement is running """
@@ -675,8 +562,7 @@ class action_group(QtWidgets.QFrame):
         repeat_cell_layout.setContentsMargins(6, 6, 6, 6)
         self.repeat_spinBox = QtWidgets.QSpinBox()
         self.repeat_spinBox.setRange(1, 99999)
-        self.repeat_spinBox.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.repeat_spinBox.wheelEvent = lambda event: event.ignore()
+        ignore_mouse_wheel(self.repeat_spinBox)
         repeat_cell_layout.addWidget(self.repeat_spinBox)
         self.repeat_progress_label = QtWidgets.QLabel()
         repeat_cell_layout.addWidget(self.repeat_progress_label)
@@ -745,33 +631,24 @@ class experiment_planner(QtWidgets.QWidget):
         {name: window}. name is shown in the action drop-down menu, window is the object that does the
         measurement, for example transistor_transfer(smu, datafile=datafile), or a settings window, for
         example keithley_2600_ui(smu).
-    instruments : list, optional
-        instruments closed by the shut down button, for example [smu, multiplexer]
     """
 
     action_column_width = 170
     repeat_cell_margins = 12  # left + right margins of the repeat cell, added to the width of its content
 
-    def __init__(self, datafile, experiments, instruments=None):
+    def __init__(self, datafile, experiments):
         super().__init__()
         self.datafile = datafile
         self.experiments = experiments
-        self.instruments = instruments if instruments is not None else []
-        self.is_shut_down = False
-        self.experiment_settings = {name: get_experiment_settings(experiment)
-                                    for name, experiment in experiments.items()}
+        self.experiment_settings = {name: get_experiment_settings(window) for name, window in experiments.items()}
         self.plan_is_running = False
         self.stop_requested = False
+        self.close_when_plan_ends = False
         self.active_row = None
         self.active_experiment = None
-        self.measurement_error = None
-        # timer to check regularly if the running measurement has finished
-        self.measurement_timer = QTimer(self)
-        self.measurement_timer.setInterval(100)
-        self.measurement_timer.timeout.connect(self.check_measurement)
-        for experiment in experiments.values():
-            if hasattr(experiment, 'state_changed'):
-                experiment.state_changed.connect(self.keep_start_buttons_disabled)
+        for window in experiments.values():
+            if is_measurement_action(window):
+                window.state_changed.connect(self.follow_measurement)
         self.setup_ui()
         self.add_group()
 
@@ -814,9 +691,6 @@ class experiment_planner(QtWidgets.QWidget):
         self.stop_pushbutton.clicked.connect(self.stop_plan)
         self.save_plan_pushbutton.clicked.connect(self.save_plan)
         self.load_plan_pushbutton.clicked.connect(self.load_plan)
-        self.shutdown_pushbutton = QtWidgets.QPushButton('shut down')
-        self.shutdown_pushbutton.setToolTip('close the datafile and the connections to the instruments')
-        self.shutdown_pushbutton.clicked.connect(self.shutdown)
         for button in [self.start_pushbutton, self.skip_pushbutton, self.stop_pushbutton]:
             controls_layout.addWidget(button)
         self.progressBar = QtWidgets.QProgressBar()
@@ -824,14 +698,12 @@ class experiment_planner(QtWidgets.QWidget):
         self.progressBar.setRange(0, 1)
         self.progressBar.setValue(0)
         controls_layout.addWidget(self.progressBar, stretch=1)
-        # elapsed time and estimated time to the end of the plan, updated at the end of each action
+        # when the plan started and will end, updated at the start of each action
         self.time_label = QtWidgets.QLabel()
         controls_layout.addWidget(self.time_label)
         controls_layout.addWidget(self.save_plan_pushbutton)
         controls_layout.addWidget(self.autosave_plan_checkBox)
         controls_layout.addWidget(self.load_plan_pushbutton)
-        controls_layout.addSpacing(20)
-        controls_layout.addWidget(self.shutdown_pushbutton)
         layout.addLayout(controls_layout)
         self.status_label = QtWidgets.QLabel('plan not running')
         layout.addWidget(self.status_label)
@@ -936,9 +808,7 @@ class experiment_planner(QtWidgets.QWidget):
 
     def copy_group(self, group):
         """ add a copy of group, with the same actions, settings and number of repeats, right below it """
-        problems = self.add_group(group.get_group(), index=self.groups_layout.indexOf(group) + 1)
-        for problem in problems:
-            self.log('    not copied: {}'.format(problem))
+        self.add_group(group.get_group(), index=self.groups_layout.indexOf(group) + 1)
 
     def remove_group(self, group):
         self.groups_layout.removeWidget(group)
@@ -1096,16 +966,15 @@ class experiment_planner(QtWidgets.QWidget):
                 return
             problems = self.set_plan(plan)
             self.log('plan loaded from {}'.format(filename))
-            for problem in problems:
-                self.log('    not loaded: {}'.format(problem))
+            self.log_problems(problems)
 
     # ---- running the plan
 
     def start_plan(self):
         if self.plan_is_running:
             return
-        for name, experiment in self.experiments.items():
-            if getattr(experiment, 'measurement_is_running', False):
+        for name, window in self.experiments.items():
+            if is_measurement_action(window) and not window.measurement_has_ended:
                 self.log('cannot start plan: a {} measurement is already running'.format(name))
                 return
         # list all actions to run, in order
@@ -1121,14 +990,10 @@ class experiment_planner(QtWidgets.QWidget):
         if len(self.steps) == 0:
             self.log('cannot start plan: no actions in the plan')
             return
-        problems = ['group {}, action {} ({}), {}'.format(group_index + 1, action_index + 1,
-                                                         row.action_comboBox.currentText(), problem)
-                    for group_index, group in enumerate(self.groups())
-                    for action_index, row in enumerate(group.rows()) for problem in row.setting_problems()]
+        problems = self.check_plan()
         if len(problems) > 0:
-            self.log('cannot start plan: invalid settings')
-            for problem in problems:
-                self.log('    {}'.format(problem))
+            self.log('cannot start plan: some settings are not possible')
+            self.log_problems(problems)
             return
         if not self.datafile:
             self.log('cannot start plan: the datafile is closed')
@@ -1153,23 +1018,83 @@ class experiment_planner(QtWidgets.QWidget):
                     exception, self.plan_group.name))
         self.plan_is_running = True
         self.stop_requested = False
-        self.measurement_error = None
-        # catch errors in the measurement threads, otherwise the planner would wait forever
-        self.threading_excepthook = threading.excepthook
-        threading.excepthook = self.measurement_thread_error
+        self.close_when_plan_ends = False
         self.step_index = -1
         self.progressBar.setRange(0, len(self.steps))
         self.progressBar.setValue(0)
-        # time taken by the actions run, to estimate the time left. action name: [total time in s, number of actions]
-        self.plan_start_time = time.monotonic()
-        self.action_times = {}
-        self.update_time_label()
+        self.plan_start_time = time.time()
         for group in self.groups():
             group.repeat_progress_label.setText('')
         self.update_repeat_column_width()
         self.set_plan_controls()
         self.log('plan started, {} actions, saving in {}'.format(len(self.steps), self.plan_group.name))
         self.start_next_action()
+
+    def check_plan(self):
+        """
+        Puts the settings of each action in its window without measuring, so that a plan doesn't stop after some hours
+        because of a wrong setting. Also stores the expected duration of each step.
+
+        Both can depend on the settings of the smu, for example its ranges and nplc. So the settings actions of the smu
+        are carried out in their order too, and at the end the smu gets back the settings that it had, see try_first in
+        settings_hints. Those of other instruments are only sent when their turn comes in the plan.
+
+        Returns
+        problems : list of str
+            why the plan can't start
+        """
+        problems = []
+        original_settings = {
+            name: {setting.name: setting.get_value() for setting in self.experiment_settings[name]}
+            for name, window in self.experiments.items()
+            if settings_hints.get(type(window).__name__, {}).get('try_first', False)}
+        for step_index, step in enumerate(self.steps):
+            if step['repeat_index'] > 1:
+                # as in the repeat before: only the first one can start with other settings of the smu than the next
+                step['duration'] = self.steps[step_index - len(step['group'].rows())]['duration']
+                continue
+            name, window = step['action_name'], self.experiments[step['action_name']]
+            step['duration'] = 0    # settings actions
+            step_problems = step['row'].setting_problems()
+            try:
+                if is_measurement_action(window) or name in original_settings:
+                    self.apply_settings(name, step['row'].get_action()['settings'])
+                if is_measurement_action(window):
+                    step_problems += window.setting_problems()
+                    step['duration'] = window.expected_duration()
+            except Exception as error:
+                step_problems.append(str(error))
+            position = 'group {}, action {}, {}'.format(step['group_index'] + 1, step['action_index'] + 1, name)
+            problems += ['{}: {}'.format(position, problem) for problem in step_problems]
+        for name, settings in original_settings.items():
+            try:
+                self.apply_settings(name, settings)
+            except Exception as error:
+                problems.append('{}, setting it back as it was: {}'.format(name, error))
+        return list(dict.fromkeys(problems))    # without repeating those of the second repeat
+
+    def apply_settings(self, action_name, settings):
+        """
+        Puts settings of an action in its window. The window of an instrument sends them to it, as when a user changes
+        its widgets. Raises an error at the first one that is not possible.
+
+        action_name : str
+        settings : dict
+            {setting name: value}
+        """
+        window = self.experiments[action_name]
+        window.show_message('')
+        for setting in self.experiment_settings[action_name]:
+            if setting.name not in settings:
+                continue
+            problem = ''
+            try:
+                setting.set_value(settings[setting.name])
+            except Exception as error:
+                problem = str(error)
+            problem = window.message_label.text() or problem    # the reason that the instrument gave, if there is one
+            if problem:
+                raise RuntimeError('{}: {}'.format(setting.label, problem))
 
     def start_next_action(self):
         self.step_index += 1
@@ -1190,23 +1115,50 @@ class experiment_planner(QtWidgets.QWidget):
                                                                        step['N_repeats'], step['action_index'] + 1, action_name)
         self.status_label.setText('running {}'.format(description))
         self.log('started {}'.format(description))
+        self.show_end_time()
         self.active_experiment = experiment
-        self.action_start_time = time.monotonic()
-        self.action_was_skipped = False
         try:
             action_data_group = self.create_action_data_group(step, action)
+            self.apply_settings(action_name, action['settings'])
             if is_measurement_action(experiment):
-                # copy settings of the table row to the experiment window
-                for setting in self.experiment_settings[action_name]:
-                    setting.set_value(action['settings'][setting.name])
-                self.save_recorded_settings(action_data_group)
-                experiment.start_measurement(action_data_group)
+                experiment.start_measurement(action_data_group)     # follow_measurement() continues when it has ended
             else:
-                self.apply_settings_action(action_name, action['settings'])
-        except Exception:
-            self.measurement_error = traceback.format_exc()
-        # check_measurement() continues with the next action when this one has finished
-        self.measurement_timer.start()
+                QTimer.singleShot(0, self.end_action)       # after the windows have shown the change
+        except Exception as error:
+            self.end_action([error])
+
+    def follow_measurement(self):
+        """ moves on when the measurement of the plan has ended. Called when a measurement starts, ends or warns """
+        # what counts is the state now: when this runs, the next measurement may already have started
+        if not self.plan_is_running:
+            return
+        self.set_plan_controls()    # the window enables its start button when its measurement ends
+        if is_measurement_action(self.active_experiment) and self.active_experiment.measurement_has_ended:
+            for warning in self.active_experiment.warnings:
+                self.log('    {}'.format(warning))
+            self.end_action(self.active_experiment.measurement_errors)
+
+    def end_action(self, errors=()):
+        """
+        Moves on to the next action, or ends the plan if it was stopped or if there was an error.
+
+        errors : list of Exception, optional
+            why the action failed
+        """
+        self.active_row.set_active(False)
+        position = 'at action {} of {}'.format(self.step_index + 1, len(self.steps))
+        if errors:
+            # do not continue, as the state of the instruments is not known
+            for error in errors:
+                self.log('ERROR: {}'.format(''.join(traceback.format_exception_only(error)).strip()))
+            self.finish_plan('error', 'plan stopped by an error {}. Check that instrument outputs are off.'.format(
+                position))
+            return
+        self.progressBar.setValue(self.step_index + 1)
+        if self.stop_requested:
+            self.finish_plan('stopped', 'plan stopped {}'.format(position))
+        else:
+            self.start_next_action()
 
     def create_action_data_group(self, step, action):
         """
@@ -1235,146 +1187,14 @@ class experiment_planner(QtWidgets.QWidget):
         self.datafile.save()
         return action_data_group
 
-    def save_recorded_settings(self, action_data_group):
-        """
-        Save the current settings of the windows marked record_in_measurements in settings_hints, e.g. the
-        multiplexer channels, as attributes <record_in_measurements>_<setting name> of the group of a measurement.
-        """
-        for name, experiment in self.experiments.items():
-            prefix = settings_hints.get(type(experiment).__name__, {}).get('record_in_measurements')
-            if prefix is not None:
-                for setting in self.experiment_settings[name]:
-                    action_data_group.attrs.create('{}_{}'.format(prefix, setting.name), setting.get_value())
-        self.datafile.save()
-
-    def apply_settings_action(self, action_name, settings):
-        """
-        Copy the settings of a settings action to its window. The window sends them to the instrument, as
-        when a user changes its widgets. Errors raised while doing so stop the plan.
-
-        action_name : str
-        settings : dict
-            {setting name: value}
-        """
-        # A window shows the errors of its instrument in its message_label. Errors raised in the slots of the window do
-        # not reach this code: PyQt passes them to sys.excepthook, and aborts the program if that is Python's default
-        # one. Collect both instead, and stop at the first.
-        message_label = getattr(self.experiments[action_name], 'message_label', QtWidgets.QLabel())
-        message_label.clear()
-        slot_errors = []
-        previous_excepthook = sys.excepthook
-        sys.excepthook = lambda error_type, error, error_traceback: slot_errors.append(
-            ''.join(traceback.format_exception(error_type, error, error_traceback)))
-        try:
-            for setting in self.experiment_settings[action_name]:
-                setting.set_value(settings[setting.name])
-                if message_label.text():
-                    slot_errors.append(message_label.text())
-                if len(slot_errors) > 0:
-                    break
-        finally:
-            sys.excepthook = previous_excepthook
-        if len(slot_errors) > 0:
-            raise RuntimeError('error in the {} window while setting {}:\n{}'.format(
-                action_name, setting.name, '\n'.join(slot_errors)))
-
-    def check_measurement(self):
-        """ called regularly by measurement_timer while a measurement is running """
-        experiment = self.active_experiment
-        measurement_thread = getattr(experiment, 'measurement_thread', None)
-        if self.measurement_error is None and is_measurement_action(experiment):
-            if measurement_thread is not None and measurement_thread.is_alive():
-                return
-            if measurement_thread is None and experiment.measurement_is_running:
-                return
-        # action has finished. Settings actions finish as soon as their settings are sent
-        self.measurement_timer.stop()
-        self.active_row.set_active(False)
-        if self.measurement_error is not None or getattr(experiment, 'measurement_is_running', False):
-            # the action ended with an error, do not continue as the state of the instruments is not known.
-            # measurement_is_running is left as the experiment set it: each experiment resets it when it has
-            # turned off its outputs, so if it is still True the experiment did not end correctly
-            if self.measurement_error is None:
-                self.measurement_error = 'the measurement ended without resetting measurement_is_running'
-            self.log('ERROR in the measurement:\n{}'.format(self.measurement_error))
-            self.finish_plan('error', 'plan stopped by an error at action {} of {}. '
-                             'Check that instrument outputs are off.'.format(self.step_index + 1, len(self.steps)))
-            return
-        self.progressBar.setValue(self.step_index + 1)
-        # actions cut short by skip or stop would make the estimate too short. Actions of known duration do not
-        # need an average, and would distort the average of all actions, used for action types not yet run
-        if (not self.action_was_skipped and not self.stop_requested
-                and self.get_known_duration(self.steps[self.step_index]) is None):
-            action_time = self.action_times.setdefault(self.steps[self.step_index]['action_name'], [0.0, 0])
-            action_time[0] += time.monotonic() - self.action_start_time
-            action_time[1] += 1
-        self.update_time_label()
-        if self.stop_requested:
-            self.finish_plan('stopped', 'plan stopped at action {} of {}'.format(self.step_index + 1, len(self.steps)))
+    def show_end_time(self):
+        """ called at the start of each action, as those before can have taken a bit more or less than expected """
+        remaining_time = sum(step['duration'] for step in self.steps[self.step_index:])
+        if math.isfinite(remaining_time):
+            end = 'ends about {}'.format(format_clock_time(time.time() + remaining_time))
         else:
-            self.start_next_action()
-
-    def measurement_thread_error(self, args):
-        """ replaces threading.excepthook while a plan is running """
-        self.measurement_error = ''.join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
-        self.threading_excepthook(args)
-
-    def get_known_duration(self, step):
-        """
-        step : dict
-            step of the plan, see start_plan()
-
-        Returns
-        known_duration : float or None
-            duration in s of the action of step, if known in advance from its settings (see 'duration' in
-            settings_hints, e.g. a wait), otherwise None
-        """
-        experiment = self.experiments[step['action_name']]
-        duration = settings_hints.get(type(experiment).__name__, {}).get('duration')
-        if duration is None:
-            return None
-        return duration(step['row'].get_action()['settings'])
-
-    def estimate_remaining_time(self):
-        """
-        Estimate the time needed by the actions of the plan not yet finished. Actions whose duration is known
-        from their settings, e.g. a wait, take that time. Any other action takes the average time of the actions
-        of its type already run, or, if none of its type has run yet, the average time of all actions run.
-        Rough at the start of a plan, it improves as actions and groups repeat.
-
-        Returns
-        remaining : float or None
-            estimated time left in s, None if it cannot be estimated until an action of unknown duration has finished
-        """
-        number_run = sum(number for total, number in self.action_times.values())
-        average_all = None  # average time of all actions run, for the action types not yet run
-        if number_run > 0:
-            average_all = sum(total for total, number in self.action_times.values()) / number_run
-        remaining = 0
-        for step in self.steps[self.step_index + 1:]:
-            known_duration = self.get_known_duration(step)
-            if known_duration is not None:
-                remaining += known_duration
-            elif step['action_name'] in self.action_times:
-                total, number = self.action_times[step['action_name']]
-                remaining += total / number
-            elif average_all is not None:
-                remaining += average_all
-            else:
-                return None
-        return remaining
-
-    def update_time_label(self):
-        """ show the time since the start of the plan and the estimated time left, called at the end of each action """
-        elapsed = time.monotonic() - self.plan_start_time
-        text = 'elapsed {}'.format(format_duration(elapsed))
-        if self.plan_is_running and self.step_index + 1 < len(self.steps):
-            remaining = self.estimate_remaining_time()
-            if remaining is None:
-                text += '  |  ETA after the first measurement'
-            else:
-                text += '  |  ETA {}, {} left'.format(format_clock_time(time.time() + remaining), format_duration(remaining))
-        self.time_label.setText(text)
+            end = 'no end time, an action runs until it is skipped'
+        self.time_label.setText('started {}  |  {}'.format(format_clock_time(self.plan_start_time), end))
 
     def finish_plan(self, status, message):
         """
@@ -1383,22 +1203,34 @@ class experiment_planner(QtWidgets.QWidget):
         message : str
             shown to the user
         """
-        threading.excepthook = self.threading_excepthook
         self.plan_is_running = False
-        self.update_time_label()
+        self.time_label.setText('started {}  |  ended {}'.format(
+            format_clock_time(self.plan_start_time), format_clock_time(time.time())))
         self.active_row = None
         self.active_experiment = None
+        self.send_settings_at_the_end()
         self.plan_group.attrs.modify('status', status)
         self.datafile.save()
         self.status_label.setText(message)
         self.log(message)
         self.set_plan_controls()
+        if self.close_when_plan_ends:
+            self.close()
+
+    def send_settings_at_the_end(self):
+        """ of the windows that the plan has used, see at_the_end in settings_hints """
+        for action_name in {step['action_name'] for step in self.steps[:self.step_index + 1]}:
+            settings = settings_hints.get(type(self.experiments[action_name]).__name__, {}).get('at_the_end')
+            if settings is not None:
+                try:
+                    self.apply_settings(action_name, settings)
+                except Exception as error:
+                    self.log('ERROR: {} at the end of the plan: {}'.format(action_name, error))
 
     def skip_action(self):
         """ stop the measurement that is running, the plan continues with the next action """
         if self.plan_is_running and is_measurement_action(self.active_experiment):
             self.log('skipping action')
-            self.action_was_skipped = True
             self.status_label.setText('skipping action, waiting for the measurement to stop')
             self.active_experiment.stop_measurement()
 
@@ -1414,83 +1246,42 @@ class experiment_planner(QtWidgets.QWidget):
         """
         The plan cannot be edited, measurements cannot be started from their own windows, and the windows of
         settings actions are greyed out, so that no instrument is changed by hand, while a plan is running.
-        After shut down only the plan can be saved.
         """
-        can_edit = not self.plan_is_running and not self.is_shut_down
+        can_edit = not self.plan_is_running
         self.start_pushbutton.setEnabled(can_edit)
         self.skip_pushbutton.setEnabled(self.plan_is_running)
         self.stop_pushbutton.setEnabled(self.plan_is_running)
         self.load_plan_pushbutton.setEnabled(can_edit)
-        self.shutdown_pushbutton.setEnabled(can_edit)
         self.table_widget.setEnabled(can_edit)
         self.sample_description_lineEdit.setEnabled(can_edit)
-        for experiment in self.experiments.values():
-            if hasattr(experiment, 'start_pushbutton'):
-                experiment.start_pushbutton.setEnabled(can_edit)
-            if not is_measurement_action(experiment):
+        for window in self.experiments.values():
+            if is_measurement_action(window):
+                window.start_pushbutton.setEnabled(can_edit)
+            else:
                 # the planner still changes their settings: widgets of a disabled window can be set from the code
-                experiment.setEnabled(can_edit)
-
-    def keep_start_buttons_disabled(self):
-        """ a window enables its start button when its measurement ends, but not while a plan is running """
-        if self.plan_is_running:
-            self.set_plan_controls()
-
-    def running_measurements(self):
-        """ names of the measurement actions whose measurement is running, also if started from their own window """
-        running = []
-        for name, experiment in self.experiments.items():
-            measurement_thread = getattr(experiment, 'measurement_thread', None)
-            if getattr(experiment, 'measurement_is_running', False) or (
-                    measurement_thread is not None and measurement_thread.is_alive()):
-                running.append(name)
-        return running
-
-    def shutdown(self):
-        """
-        Close the datafile and the connections to the instruments, at the end of the experiments.
-        Not possible while a plan or a measurement is running, as its outputs could then not be turned off.
-        Afterwards the windows of all actions are disabled, as their instruments can no longer be used.
-        """
-        if self.is_shut_down:
-            return
-        if self.plan_is_running:
-            self.log('cannot shut down while a plan is running, stop the plan first')
-            return
-        running = self.running_measurements()
-        if len(running) > 0:
-            self.log('cannot shut down while a measurement is running: {}'.format(', '.join(running)))
-            return
-        reply = QtWidgets.QMessageBox.question(self, 'experiment planner',
-                                               'Close the datafile and the connections to the instruments?\n'
-                                               'Measurements cannot be started again until the program is restarted.')
-        if reply != QtWidgets.QMessageBox.StandardButton.Yes:
-            return
-        self.is_shut_down = True
-        items_to_close = [('datafile {}'.format(self.datafile.filename), self.datafile)]
-        items_to_close += [(type(instrument).__name__, instrument) for instrument in self.instruments]
-        for name, item in items_to_close:
-            try:
-                item.close()
-                self.log('closed {}'.format(name))
-            except Exception as exception:
-                self.log('could not close {}: {}'.format(name, exception))
-        for experiment in self.experiments.values():
-            experiment.setEnabled(False)
-        self.status_label.setText('shut down: datafile and instruments closed')
-        self.set_plan_controls()
+                window.setEnabled(can_edit)
 
     def log(self, message):
         self.log_plainTextEdit.appendPlainText('{}  {}'.format(time.strftime('%Y-%m-%d %H:%M:%S'), message))
 
+    def log_problems(self, problems):
+        """ problems : list of str, one line each """
+        for problem in problems:
+            self.log('    {}'.format(problem))
+
     def closeEvent(self, event):
+        """ while a plan is running, the planner closes once the plan has been stopped and its data is saved """
         if self.plan_is_running:
             reply = QtWidgets.QMessageBox.question(self, 'experiment planner',
                                                    'A plan is running. Stop the plan and close the planner?')
             if reply != QtWidgets.QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
+        if self.plan_is_running:    # it can have ended while the question was shown
+            self.close_when_plan_ends = True
             self.stop_plan()
+            event.ignore()
+            return
         event.accept()
 
 
@@ -1512,16 +1303,17 @@ if __name__ == '__main__' :
     smu = keithley_2600('USB0::0x05E6::0x2612::4651966::INSTR')
     multiplexer = arduino_multiplexer_12_12_1('COM4')
 
+    # its active pins are saved with every measurement
+    recorded_instruments = {'multiplexer': arduino_multiplexer_12_12_1_ui(multiplexer)}
     # actions available in the planner: measurements, a wait, and settings of the smu and of the multiplexer
-    experiments = {'transfer': transistor_transfer(smu, datafile=datafile),
-                   'output': transistor_output(smu, datafile=datafile),
-                   'current vs time': current_vs_time(smu, datafile),
+    experiments = {'transfer': transistor_transfer(smu, datafile, recorded_instruments),
+                   'output': transistor_output(smu, datafile, recorded_instruments),
+                   'current vs time': current_vs_time(smu, datafile, recorded_instruments),
                    'wait': wait(datafile),
-                   'keithley settings': keithley_2600_ui(smu),
-                   'multiplexer set active pins': arduino_multiplexer_12_12_1_ui(multiplexer) }
+                   'smu settings': keithley_2600_ui(smu),
+                   'multiplexer set active pins': recorded_instruments['multiplexer'] }
 
-    # instruments are closed by the shut down button of the planner
-    planner = experiment_planner(datafile, experiments, instruments=[smu, multiplexer])
+    planner = experiment_planner(datafile, experiments)
     datafile_viewer = hdf5_viewer(datafile)
 
     datafile_viewer.show()
@@ -1529,4 +1321,10 @@ if __name__ == '__main__' :
         experiment.show()
     planner.show()
 
-    experiment_app.exec()
+    experiment_app.exec()    # returns when the last window is closed
+    for window in experiments.values():
+        if is_measurement_action(window) and not window.measurement_has_ended:
+            window.stop_measurement()
+            window.measurement_thread.join()
+    for item in (smu, multiplexer, datafile):
+        item.close()
