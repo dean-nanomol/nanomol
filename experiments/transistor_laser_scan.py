@@ -10,6 +10,7 @@ import threading
 import time
 import os
 from PyQt6 import QtWidgets, uic
+from PyQt6.QtCore import pyqtSignal
 from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
 from nanomol.instruments.newport_CONEX_MFA_CC import newport_CONEX_MFA_CC, newport_CONEX_MFA_CC_XY_ui
 from nanomol.instruments.optosigma_GSC_01 import optosigma_GSC_01, optosigma_GSC_01_ui
@@ -21,6 +22,10 @@ from nanomol.utils.hdf5_viewer import hdf5_viewer
 from nanomol.experiments.transistor_transfer import transistor_transfer
 
 class transistor_laser_scan(interactive_ui):
+    
+    # to show something from the thread of a scan: if the thread changes a widget itself, Python can crash
+    progress_changed = pyqtSignal(str)
+    delay_changed = pyqtSignal(float)
     
     def __init__(self, stage_X, stage_Y, MCLS1, shutter_controller, datafile, transistor_transfer ):
         super().__init__()
@@ -41,6 +46,8 @@ class transistor_laser_scan(interactive_ui):
         self.current_position_as_start_pushButton.clicked.connect(self.current_position_as_start)
         self.current_position_as_stop_pushButton.clicked.connect(self.current_position_as_stop)
         self.calculate_number_grid_points_pushButton.clicked.connect(self.calculate_number_grid_points)
+        self.progress_changed.connect(self.progress_lineEdit.setText)
+        self.delay_changed.connect(self.delay_grid_doubleSpinBox.setValue)
         self.grid_scan_is_running = False
         self.parameter_sweep_is_running = False
         
@@ -78,7 +85,7 @@ class transistor_laser_scan(interactive_ui):
                 if not self.grid_scan_is_running:
                     break
         except Exception as error:
-            self.progress_lineEdit.setText('stopped by an error: {}'.format(error))
+            self.progress_changed.emit('stopped by an error: {}'.format(error))
             self.parameter_sweep_is_running = False     # its next scans would most likely fail too
             raise
         finally:
@@ -103,7 +110,8 @@ class transistor_laser_scan(interactive_ui):
                     self.MCLS1.channel = 2
                     self.MCLS1.current = param_value
                 elif self.param_sweep_delay_grid_radioButton.isChecked():
-                    self.delay_grid_doubleSpinBox.setValue(param_value)
+                    self.delay_grid = param_value
+                    self.delay_changed.emit(param_value)
                 self.start_grid_scan()
                 self.grid_scan_thread.join()
                 if not self.parameter_sweep_is_running:
@@ -246,7 +254,7 @@ class transistor_laser_scan(interactive_ui):
         remaining_s = int( (self.num_grid_points - self.point_counter) * time_per_point )
         remaining_min = remaining_s // 60
         remaining_h, remaining_min = divmod(remaining_min, 60)
-        self.progress_lineEdit.setText('point {}/{}, elapsed: {}h {}m, remaining: {}h {}m'.format(
+        self.progress_changed.emit('point {}/{}, elapsed: {}h {}m, remaining: {}h {}m'.format(
                                                             self.point_counter, self.num_grid_points,
                                                             elapsed_h, elapsed_min,
                                                             remaining_h, remaining_min) )
