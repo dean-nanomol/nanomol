@@ -1,3 +1,7 @@
+> **Copyright © 2023-2026 the nanomol authors. All rights reserved.**\
+> This code is public so that it can be read. A licence is being prepared. Until then, please ask for permission before you use, change or share it: [open an issue](https://github.com/dean-nanomol/nanomol/issues/new) (issues are public) and mention @dean-nanomol.\
+> Members of the Nanomol group can keep using the code for their work in the group.
+
 Code repository of the eMolMat team in the Nanomol group at the Institute of Materials Science of Barcelona (ICMAB-CSIC): instrument drivers, measurement windows and data tools for electrical and optoelectronic measurements.
 
 - [Getting started](#getting-started)
