@@ -24,8 +24,6 @@ class transistor_experiment(experiment):
 
     # s, in each point, from setting the voltages to reading the currents. A setting of the window in some experiments
     wait_before_reading = 0
-    # s, that the LED adds to each point: a command and a reply more. An estimate, not measured yet
-    LED_overhead = 0.003
 
     def __init__(self, smu, datafile, recorded_instruments=None):
         """
@@ -52,8 +50,9 @@ class transistor_experiment(experiment):
 
     def minimum_time_per_point(self):
         """ in s """
-        minimum = self.smu.measure_point_duration(self.wait_before_reading)
-        return minimum if self.LED is None else minimum + self.LED_overhead
+        minimum = max(smu.measure_point_duration(self.wait_before_reading) for smu in self.smus)
+        # the LED is measured at the same time as the rest, so it only adds the time of its commands
+        return minimum if self.LED is None else minimum + self.LED.smu.measure_point_overhead
 
     def show_minimum_time_per_point(self):
         """ in red if time_per_point is below it: the measurement then takes the minimum """

@@ -38,8 +38,9 @@ class keithley_2600(visa_instrument):
     default_current_limit = 1e-4   # A
     default_voltage_limit = 20     # V
     power_line_frequency = 50      # Hz
-    # s, time that measure_point takes besides its wait and the measurement: 2.6 ms measured on a 2604B connected by USB
-    measure_point_overhead = 0.003
+    # s, time that a point takes besides its wait and the measurement. Measured: 1.3 ms with a 2612B and 2.6 ms with a
+    # 2604B by USB, 4.6 ms with a 2612A by GPIB, and 5.6 ms more with a 2601 by GPIB for the LED
+    overhead_by_connection = {'USB': 0.003, 'GPIB': 0.006}
 
     # Function stored in the Keithley by initialise and used by measure_point. A point then takes one short command and
     # one reply. A channel without voltage is nil, which counts as false, and its readings are printed as nil.
@@ -93,6 +94,7 @@ class keithley_2600(visa_instrument):
         """ Called once connected and identified: outputs off and default settings, whatever was set before. """
         self.voltage_ranges = self.voltage_ranges_by_model['0' if self.model[2] == '0' else '1']
         self.current_ranges = self.current_ranges_by_model['0' if self.model[2] == '0' else '1']
+        self.measure_point_overhead = self.overhead_by_connection['GPIB' if 'GPIB' in self.address.upper() else 'USB']
         self.used_by = None     # name of the measurement that is using the Keithley, see reserve
         self.signals = keithley_2600_signals()
         super().write('errorqueue.clear()')    # errors stored before connecting
