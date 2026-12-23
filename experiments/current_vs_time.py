@@ -30,12 +30,9 @@ class current_vs_time(transistor_experiment):
     save_interval = 10      # s, what is lost at most if the program or the computer stops
     chunk_size = 1024       # points of each block in the datafile, for data that grows
 
-    def __init__(self, smu, datafile):
-        """
-        smu : keithley_2600
-        datafile : hdf5_datafile
-        """
-        super().__init__(smu, datafile)
+    def __init__(self, smu, datafile, recorded_instruments=None):
+        """ see transistor_experiment """
+        super().__init__(smu, datafile, recorded_instruments)
         largest_voltage = max(self.smu.voltage_ranges)
         for spinbox in (self.V_GS_doubleSpinBox, self.V_DS_doubleSpinBox):
             spinbox.setRange(-largest_voltage, largest_voltage)

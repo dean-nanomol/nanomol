@@ -707,6 +707,13 @@
     </layout>
    </item>
    <item>
+    <widget class="QLabel" name="recorded_instruments_label">
+     <property name="text">
+      <string/>
+     </property>
+    </widget>
+   </item>
+   <item>
     <layout class="QHBoxLayout" name="horizontalLayout">
      <item>
       <widget class="QPushButton" name="start_pushbutton">

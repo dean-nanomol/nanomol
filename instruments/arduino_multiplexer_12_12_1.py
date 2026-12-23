@@ -212,6 +212,10 @@ class arduino_multiplexer_12_12_1_ui(interactive_ui):
         """ settings of this window in the experiment planner: one per channel """
         return [multiplexer_channel_setting(self, channel) for channel in self.multiplexer.channel_pins]
 
+    def get_settings(self):
+        """ to save them with a measurement: {'channel_1': 'pin 8', ...}, as in the experiment planner """
+        return {setting.name: setting.get_value() for setting in self.channel_settings()}
+
 
 class multiplexer_channel_setting():
     """

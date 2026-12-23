@@ -6,192 +6,254 @@ Created on Wed Dec 13 12:39:43 2023
 """
 
 import os
-import time
-import threading
-import traceback
-from PyQt6 import QtWidgets, uic
-from PyQt6.QtCore import pyqtSignal
-from nanomol.instruments.keithley_2600 import keithley_2600
+from PyQt6 import QtCore, QtWidgets, uic
+from nanomol.instruments.keithley_2600 import keithley_2600, format_value
 from nanomol.utils.interactive_ui import interactive_ui
+
 
 class keithley_2600_LED_driver_ui(interactive_ui):
     """
-    Keithley SMU used to drive an LED. 
+    Window to drive an LED with a Keithley 2600, at constant current or constant voltage. The light is off, on or in
+    pulses. A change is sent at once, and the LED is measured after it. After an error the light is turned off.
+
+    Experiments can switch and measure the LED at their own points, so that it lines up in time with their data, see
+    recorded_instruments in transistor_experiment. During a measurement only the light, the constant current and the
+    constant voltage can be changed, and the next point applies the change. The light stays as it is set here before and
+    after a measurement. Closing the window turns it off.
     """
-    
-    # widgets can only be changed from the main thread, the LED threads request it with these signals
-    LED_stopped_by_error_signal = pyqtSignal()
-    LED_measured_signal = pyqtSignal(float, float)
-    
+
+    channel = 'a'
+    smallest_current_range = 1e-3       # A, of those offered in the window
+    default_current_range = 0.1         # A
+    default_voltage_range = 6           # V. In models without this range, the next one
+    changeable_settings = ('light', 'constant_current_mA', 'constant_voltage')      # during a measurement
+
+    measured = QtCore.pyqtSignal(float, float, int)     # current, voltage, compliance, see measure of the Keithley
+
     def __init__(self, smu):
+        """
+        smu : keithley_2600
+            connected to the LED, and to nothing else
+        """
         super().__init__()
         self.smu = smu
-        ui_file_path = os.path.join(os.path.dirname(__file__), 'keithley_2600_LED_driver.ui')
-        uic.loadUi(ui_file_path, self)
+        self.output = 0                     # 1 while the light is on, 0 while it is off, also in pulses
+        self.source_has_changed = False     # True until the new constant current or voltage is sent
+        self.first_pulse_time = None        # s, time of the point in which the pulses of a measurement started
+        uic.loadUi(os.path.join(os.path.dirname(__file__), 'keithley_2600_LED_driver.ui'), self)
+        self.setWindowTitle('LED (Keithley {} {})'.format(smu.model, smu.serial_number))
+        self.current_ranges = {format_value(value, 'A', '{:g}'): value for value in smu.current_ranges
+                               if value >= self.smallest_current_range}
+        self.voltage_ranges = {format_value(value, 'V', '{:g}'): value for value in smu.voltage_ranges}
+        for combobox, ranges, default in (
+                (self.current_range_comboBox, self.current_ranges, self.default_current_range),
+                (self.voltage_range_comboBox, self.voltage_ranges, self.default_voltage_range)):
+            combobox.addItems(ranges)
+            combobox.setCurrentText(next(text for text, value in ranges.items() if value >= default))
         self.connect_widgets_by_name()
-        self.I_limit_doubleSpinBox.valueChanged.connect(self.set_I_limit)
-        self.V_limit_doubleSpinBox.valueChanged.connect(self.set_V_limit)
-        self.I_constant_current_doubleSpinBox.valueChanged.connect(self.set_source)
-        self.V_constant_voltage_doubleSpinBox.valueChanged.connect(self.set_source)
-        self.constant_current_radioButton.toggled.connect(self.set_source)
-        self.constant_voltage_radioButton.toggled.connect(self.set_source)
-        self.on_pushButton.toggled.connect(self.ON)
-        self.off_pushButton.clicked.connect(self.OFF)
-        self.toggle_pushButton.toggled.connect(self.toggle)
-        self.LED_stopped_by_error_signal.connect(self.show_LED_off)
-        self.LED_measured_signal.connect(self.show_LED_measurement)
-        self.I_source_range_comboBox.currentTextChanged.connect(self.set_I_source_range)
-        self.V_source_range_comboBox.currentTextChanged.connect(self.set_V_source_range)
-        self.set_I_source_range()
-        self.set_V_source_range()
-        self.set_I_limit()
-        self.set_V_limit()
-        self.set_source()
-        self.OFF()
-        
-    def set_I_limit(self):
-        self.smu.set_current_limit('a', self.I_limit/1e+3)
-        
-    def set_V_limit(self):
-        self.smu.set_voltage_limit('a', self.V_limit)
-        
-    def set_I_source_range(self):
-        self.smu.set_current_source_range('a', float(self.I_source_range_comboBox.currentText()))
-        self.smu.set_current_measure_range('a', float(self.I_source_range_comboBox.currentText()))
-        
-    def set_V_source_range(self):
-        self.smu.set_voltage_source_range('a', float(self.V_source_range_comboBox.currentText()))
-        self.smu.set_voltage_measure_range('a', float(self.V_source_range_comboBox.currentText()))
-        
-    def set_source(self):
-        """ Source the constant current or the constant voltage shown in the window, whichever is selected. """
-        if self.constant_current_radioButton.isChecked():
-            self.smu.source_current('a', self.I_constant_current/1e+3)
-        elif self.constant_voltage_radioButton.isChecked():
-            self.smu.source_voltage('a', self.V_constant_voltage)
-    
-    def ON(self, checked):
-        # checked state is passed by pushButton. If toggled to unchecked state, turn OFF
-        if checked:
-            self.LED_is_running = True
-            self.set_LED_output(1)
-            measure_thread = threading.Thread(target=self.measure_thread)
-            measure_thread.start()
-        else:
-            self.OFF()
-        
-    def set_LED_output(self, output):
+
+        self.pulse_timer = QtCore.QTimer(self, singleShot=True, timerType=QtCore.Qt.TimerType.PreciseTimer)
+        self.pulse_timer.timeout.connect(lambda: self.run_action(self.switch, 1 - self.output))
+        for radiobutton in self.light_groupBox.findChildren(QtWidgets.QRadioButton):
+            radiobutton.toggled.connect(lambda is_checked: is_checked and self.run_action(self.change_light))
+        for radiobutton in self.source_groupBox.findChildren(QtWidgets.QRadioButton):
+            radiobutton.toggled.connect(lambda is_checked: is_checked and self.change_source())
+        for spinbox in (self.constant_current_mA_doubleSpinBox, self.constant_voltage_doubleSpinBox):
+            spinbox.valueChanged.connect(self.change_source)
+        for setting_changed, action in (
+                (self.current_limit_mA_doubleSpinBox.valueChanged, self.send_current_limit),
+                (self.voltage_limit_doubleSpinBox.valueChanged, self.send_voltage_limit),
+                (self.current_range_comboBox.currentTextChanged, self.send_current_range),
+                (self.voltage_range_comboBox.currentTextChanged, self.send_voltage_range)):
+            setting_changed.connect(lambda _, action=action: self.run_action(action))
+        self.measure_pushButton.clicked.connect(lambda: self.run_action())
+        self.measured.connect(self.show_reading)
+        self.smu.signals.used_by_changed.connect(self.show_usage)
+        self.run_action(self.send_settings)
+
+    def run_action(self, action=None, *arguments):
         """
+        Calls action(*arguments), if any, and measures the LED. After an error, turns the light off and shows the error
+        in the window. Does nothing while a measurement uses the LED: only the measurement sends commands then.
+        """
+        with self.smu.lock:     # so that no measurement can start meanwhile
+            if self.smu.used_by is not None:
+                return
+            try:
+                if action is not None:
+                    action(*arguments)
+                self.show_reading(*(self.smu.measure(self.channel) if self.output else (0, 0, 0)))
+            except Exception as error:
+                message = str(error)
+                if self.light != 'off':
+                    self.light_off_radioButton.setChecked(True)     # turns it off, and shows an error if it can't
+                    message = '\n'.join([message, self.message_label.text()]).strip()
+                elif self.output:
+                    message += '\nThe LED may still be on.'
+                self.show_message(message)
+
+    def show_reading(self, current, voltage, compliance):
+        """ see measure of the Keithley. Shows nothing while the light is off """
+        self.measured_current_label.setText(format_value(current, 'A') if self.output else '')
+        self.measured_voltage_label.setText(format_value(voltage, 'V') if self.output else '')
+        limit = 'voltage' if self.source == 'constant_current' else 'current'
+        self.show_message('The LED is at its {} limit.'.format(limit) if self.output and compliance else '')
+
+    def show_usage(self):
+        """ locks what can't be changed during a measurement. After it, continues with the light set in the window """
+        is_free = self.smu.used_by is None
+        for widget, name in self.connected_widgets.items():
+            if name not in self.changeable_settings:
+                widget.setEnabled(is_free)
+        self.measure_pushButton.setEnabled(is_free)
+        self.run_action(self.change_light)
+
+    # ---- settings
+
+    def send_settings(self):
+        for send in (self.send_current_range, self.send_voltage_range, self.send_current_limit,
+                     self.send_voltage_limit, self.send_source):
+            send()
+
+    def send_current_limit(self):
+        """ only has an effect at constant voltage """
+        self.smu.set_current_limit(self.channel, self.current_limit_mA / 1000)
+
+    def send_voltage_limit(self):
+        """ only has an effect at constant current """
+        self.smu.set_voltage_limit(self.channel, self.voltage_limit)
+
+    def send_current_range(self):
+        """ to source and to measure. The constant current can't be above it """
+        current_range = self.current_ranges[self.current_range]
+        # first, because the Keithley refuses a range below the current that it has
+        self.constant_current_mA_doubleSpinBox.setMaximum(current_range * 1000)
+        self.smu.set_current_source_range(self.channel, current_range)
+        self.smu.set_current_measure_range(self.channel, current_range)
+
+    def send_voltage_range(self):
+        """ to source and to measure. The constant voltage can't be above it """
+        voltage_range = self.voltage_ranges[self.voltage_range]
+        self.constant_voltage_doubleSpinBox.setRange(-voltage_range, voltage_range)
+        self.smu.set_voltage_source_range(self.channel, voltage_range)
+        self.smu.set_voltage_measure_range(self.channel, voltage_range)
+
+    def change_source(self):
+        self.source_has_changed = True
+        self.run_action(self.send_source)
+
+    def send_source(self):
+        """ the constant current or the constant voltage, whichever is selected """
+        self.source_has_changed = False     # first, so that a change during the next lines is not lost
+        if self.source == 'constant_current':
+            self.smu.source_current(self.channel, self.constant_current_mA / 1000)
+        else:
+            self.smu.source_voltage(self.channel, self.constant_voltage)
+
+    def get_settings(self):
+        """ to save them with a measurement """
+        return {**super().get_settings(), 'keithley_model': self.smu.model,
+                'keithley_serial_number': self.smu.serial_number}
+
+    # ---- light
+
+    def change_light(self):
+        """ off, on, or the start of the pulses """
+        self.pulse_timer.stop()
+        if self.source_has_changed:     # during a measurement, after its last point
+            self.send_source()
+        self.switch(int(self.light != 'off'))
+
+    def switch(self, output):
+        """ output : 1 for on, 0 for off. In pulses, it is switched again after the time set in the window """
+        self.set_output(output)
+        if self.light == 'pulses':
+            self.pulse_timer.start(round(1000 * (self.pulse_on_time if output else self.pulse_off_time)))
+
+    def set_output(self, output):
+        """ output : 1 for on, 0 for off """
+        if output and not self.output:
+            self.output = 1     # first: after an error the light may be on
+            self.smu.output_on(self.channel)
+        elif self.output and not output:
+            self.smu.output_off(self.channel)
+            self.output = 0
+
+    # ---- called by a measurement that uses the LED, in its thread
+
+    def get_pulse_times(self, time_per_point):
+        """
+        Pulses are switched at the start of a point, so they last whole points.
+
+        time_per_point : float
+            in s, 0 if the points follow each other as fast as possible
+
+        Returns
+        on_time, off_time : float
+            in s, the times set in the window rounded to whole points
+        """
+        times = (self.pulse_on_time, self.pulse_off_time)
+        if time_per_point > 0:
+            times = tuple(max(round(duration / time_per_point), 1) * time_per_point for duration in times)
+        return times
+
+    def stop_pulses(self):
+        """ to call before the points of a measurement or of a curve: the first pulse starts with the first point """
+        self.first_pulse_time = None
+        if self.light == 'pulses':
+            self.set_output(0)
+
+    def start_point(self, point_time, time_per_point, wait):
+        """
+        Applies the changes made in the window, switches the light if it is time for it, and starts to measure the LED.
+        finish_point returns the reading.
+
+        point_time : float
+            in s, on the clock of the measurement
+        time_per_point : float
+            see get_pulse_times
+        wait : float
+            time in s before measuring
+        """
+        light = self.light      # read only once, as it can be changed at any moment
+        output = int(light == 'on')
+        if light != 'pulses':
+            self.first_pulse_time = None
+        else:
+            if self.first_pulse_time is None:
+                self.first_pulse_time = point_time
+            on_time, off_time = self.get_pulse_times(time_per_point)
+            # half a point later, because points can start slightly before or after their time
+            output = int((point_time - self.first_pulse_time + time_per_point / 2) % (on_time + off_time) < on_time)
+        self.reading_is_shown = self.source_has_changed or output != self.output
+        if self.source_has_changed:
+            self.send_source()
+        self.set_output(output)
+        self.smu.start_measuring(self.channel, wait)
+
+    def finish_point(self):
+        """
+        Returns
         output : int
-            0 for OFF, 1 for ON
-        self.output keeps the last output state set, so that it can be read, e.g. by experiments,
-        without querying the smu from another thread.
+            1 if the light was on, 0 if it was off
+        current, voltage, compliance : see measure of the Keithley
         """
-        if output == 1:
-            self.smu.output_on('a')
-        else:
-            self.smu.output_off('a')
-        self.output = output
-        
-    def OFF(self):
-        self.set_LED_output(0)
-        self.LED_is_running = False
-        self.on_pushButton.setChecked(False)
-        self.toggle_pushButton.setChecked(False)
-        self.i = 0
-        self.v = 0
-    
-    def measure_thread(self, measure_interval=0.1):
-        """
-        Measure actual I and V output. Run as thread with values updated every measure_interval seconds.
-        self.i, self.v contain the latest measured values.
-        """
-        error = None
-        try:
-            while self.LED_is_running:
-                self.i, self.v, _ = self.smu.measure('a')
-                self.LED_measured_signal.emit(self.i, self.v)
-                time.sleep(measure_interval)
-        except BaseException as exception:
-            error = exception
-            raise
-        finally:
-            # always runs, also when the thread is stopped by an error
-            self.end_LED_thread(error)
-    
-    def show_LED_measurement(self, i, v):
-        """
-        Show the measured LED current and voltage. Runs in the main thread, called through LED_measured_signal.
-        
-        i : float
-            measured current in A, shown in mA
-        v : float
-            measured voltage in V
-        """
-        self.measured_I_lineEdit.setText('{:.3f}'.format(i*1e+3))
-        self.measured_V_lineEdit.setText('{:.4f}'.format(v))
-    
-    def toggle(self, checked):
-        if checked:
-            self.LED_is_running = True
-            measure_thread = threading.Thread(target=self.measure_thread)
-            toggle_thread = threading.Thread(target=self.toggle_thread)
-            measure_thread.start()
-            toggle_thread.start()
-        else:
-            self.OFF()
-        
-    def toggle_thread(self):
-        error = None
-        try:
-            # LED_is_running is False after OFF(), or after an error in measure_thread
-            while self.toggle_pushButton.isChecked() and self.LED_is_running:
-                self.set_LED_output(1)
-                time.sleep(self.toggle_ON_time)
-                self.set_LED_output(0)
-                time.sleep(self.toggle_OFF_time)
-        except BaseException as exception:
-            error = exception
-            raise
-        finally:
-            # always runs, also when the thread is stopped by an error
-            self.end_LED_thread(error)
-    
-    def end_LED_thread(self, error=None):
-        """
-        Called when measure_thread or toggle_thread ends. After an error, turns the LED output off and
-        stops the other LED thread. Nothing is needed after a normal end, which is started by OFF().
-        
-        error : BaseException or None
-            exception that stopped the thread. None if the thread ended normally.
-        """
-        if error is None:
-            return
-        self.LED_is_running = False  # stops the other LED thread
-        try:
-            self.set_LED_output(0)
-        except Exception as exception:
-            print('Error while turning off the LED:')
-            traceback.print_exception(type(exception), exception, exception.__traceback__)
-        self.i = 0
-        self.v = 0
-        self.LED_stopped_by_error_signal.emit()
-    
-    def show_LED_off(self):
-        """
-        Uncheck the ON and toggle buttons after the LED was turned off because of an error.
-        Signals are blocked, so that ON() and toggle() are not called and the smu is not contacted again.
-        """
-        for button in [self.on_pushButton, self.toggle_pushButton]:
-            button.blockSignals(True)
-            button.setChecked(False)
-            button.blockSignals(False)
-            
+        reading = self.smu.finish_measuring(self.channel)
+        if self.reading_is_shown:       # only after a change, not in every point
+            self.measured.emit(*reading)
+        return self.output, *reading
+
+    # ----
+
+    def closeEvent(self, event):
+        self.light_off_radioButton.setChecked(True)
+        event.accept()
+
 
 if __name__ == '__main__' :
-    
+
     myKeithley = keithley_2600(address = 'GPIB0::26::INSTR')
-    
+
     ui_app = QtWidgets.QApplication([])
     ui = keithley_2600_LED_driver_ui(myKeithley)
     ui.show()

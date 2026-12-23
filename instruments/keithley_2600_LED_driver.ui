@@ -6,77 +6,291 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>257</width>
-    <height>371</height>
+    <width>240</width>
+    <height>420</height>
    </rect>
   </property>
   <property name="windowTitle">
-   <string>LED Keithley</string>
+   <string>LED (Keithley 2600)</string>
   </property>
   <layout class="QVBoxLayout" name="verticalLayout">
+   <property name="sizeConstraint">
+    <enum>QLayout::SetFixedSize</enum>
+   </property>
    <property name="spacing">
-    <number>3</number>
+    <number>4</number>
    </property>
    <property name="leftMargin">
-    <number>3</number>
+    <number>4</number>
    </property>
    <property name="topMargin">
-    <number>3</number>
+    <number>4</number>
    </property>
    <property name="rightMargin">
-    <number>3</number>
+    <number>4</number>
    </property>
    <property name="bottomMargin">
-    <number>3</number>
+    <number>4</number>
    </property>
    <item>
-    <widget class="QGroupBox" name="groupBox_4">
+    <widget class="QGroupBox" name="light_groupBox">
      <property name="title">
-      <string>limits and ranges</string>
+      <string>light</string>
      </property>
-     <layout class="QGridLayout" name="gridLayout_3">
-      <item row="2" column="0">
-       <widget class="QLabel" name="label_7">
+     <layout class="QGridLayout" name="light_gridLayout">
+      <property name="leftMargin">
+       <number>4</number>
+      </property>
+      <property name="topMargin">
+       <number>4</number>
+      </property>
+      <property name="rightMargin">
+       <number>4</number>
+      </property>
+      <property name="bottomMargin">
+       <number>4</number>
+      </property>
+      <property name="spacing">
+       <number>4</number>
+      </property>
+      <item row="0" column="0">
+       <widget class="QRadioButton" name="light_off_radioButton">
         <property name="text">
-         <string>current range [A]</string>
+         <string>off</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QRadioButton" name="light_on_radioButton">
+        <property name="text">
+         <string>on</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="2">
+       <widget class="QRadioButton" name="light_pulses_radioButton">
+        <property name="text">
+         <string>pulses</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="pulses_groupBox">
+     <property name="title">
+      <string>pulses</string>
+     </property>
+     <layout class="QGridLayout" name="pulses_gridLayout">
+      <property name="leftMargin">
+       <number>4</number>
+      </property>
+      <property name="topMargin">
+       <number>4</number>
+      </property>
+      <property name="rightMargin">
+       <number>4</number>
+      </property>
+      <property name="bottomMargin">
+       <number>4</number>
+      </property>
+      <property name="spacing">
+       <number>4</number>
+      </property>
+      <item row="0" column="0">
+       <widget class="QLabel" name="pulse_on_time_label">
+        <property name="text">
+         <string>time ON [s]</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QDoubleSpinBox" name="pulse_on_time_doubleSpinBox">
+        <property name="toolTip">
+         <string>during a measurement, pulses start together with a point and last whole points</string>
+        </property>
+        <property name="keyboardTracking">
+         <bool>false</bool>
+        </property>
+        <property name="decimals">
+         <number>2</number>
+        </property>
+        <property name="minimum">
+         <double>0.010000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>99999.990000000005239</double>
+        </property>
+        <property name="singleStep">
+         <double>1.000000000000000</double>
+        </property>
+        <property name="value">
+         <double>2.000000000000000</double>
         </property>
        </widget>
       </item>
       <item row="1" column="0">
-       <widget class="QLabel" name="label_2">
+       <widget class="QLabel" name="pulse_off_time_label">
+        <property name="text">
+         <string>time OFF [s]</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QDoubleSpinBox" name="pulse_off_time_doubleSpinBox">
+        <property name="toolTip">
+         <string>during a measurement, pulses start together with a point and last whole points</string>
+        </property>
+        <property name="keyboardTracking">
+         <bool>false</bool>
+        </property>
+        <property name="decimals">
+         <number>2</number>
+        </property>
+        <property name="minimum">
+         <double>0.010000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>99999.990000000005239</double>
+        </property>
+        <property name="singleStep">
+         <double>1.000000000000000</double>
+        </property>
+        <property name="value">
+         <double>2.000000000000000</double>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="source_groupBox">
+     <property name="title">
+      <string>source</string>
+     </property>
+     <layout class="QGridLayout" name="source_gridLayout">
+      <property name="leftMargin">
+       <number>4</number>
+      </property>
+      <property name="topMargin">
+       <number>4</number>
+      </property>
+      <property name="rightMargin">
+       <number>4</number>
+      </property>
+      <property name="bottomMargin">
+       <number>4</number>
+      </property>
+      <property name="spacing">
+       <number>4</number>
+      </property>
+      <item row="0" column="0">
+       <widget class="QRadioButton" name="source_constant_current_radioButton">
+        <property name="text">
+         <string>constant current [mA]</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QDoubleSpinBox" name="constant_current_mA_doubleSpinBox">
+        <property name="keyboardTracking">
+         <bool>false</bool>
+        </property>
+        <property name="decimals">
+         <number>3</number>
+        </property>
+        <property name="maximum">
+         <double>100.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.100000000000000</double>
+        </property>
+        <property name="value">
+         <double>0.000000000000000</double>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QRadioButton" name="source_constant_voltage_radioButton">
+        <property name="text">
+         <string>constant voltage [V]</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QDoubleSpinBox" name="constant_voltage_doubleSpinBox">
+        <property name="keyboardTracking">
+         <bool>false</bool>
+        </property>
+        <property name="decimals">
+         <number>4</number>
+        </property>
+        <property name="minimum">
+         <double>-6.000000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>6.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.100000000000000</double>
+        </property>
+        <property name="value">
+         <double>0.000000000000000</double>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="limits_and_ranges_groupBox">
+     <property name="title">
+      <string>limits and ranges</string>
+     </property>
+     <layout class="QGridLayout" name="limits_and_ranges_gridLayout">
+      <property name="leftMargin">
+       <number>4</number>
+      </property>
+      <property name="topMargin">
+       <number>4</number>
+      </property>
+      <property name="rightMargin">
+       <number>4</number>
+      </property>
+      <property name="bottomMargin">
+       <number>4</number>
+      </property>
+      <property name="spacing">
+       <number>4</number>
+      </property>
+      <item row="0" column="0">
+       <widget class="QLabel" name="voltage_limit_label">
         <property name="text">
          <string>voltage limit [V]</string>
         </property>
        </widget>
       </item>
-      <item row="3" column="0">
-       <widget class="QLabel" name="label_8">
-        <property name="text">
-         <string>voltage range [V]</string>
-        </property>
-       </widget>
-      </item>
       <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="I_limit_doubleSpinBox">
-        <property name="maximum">
-         <double>1500.000000000000000</double>
+       <widget class="QDoubleSpinBox" name="voltage_limit_doubleSpinBox">
+        <property name="toolTip">
+         <string>highest voltage at constant current</string>
         </property>
-        <property name="value">
-         <double>100.000000000000000</double>
+        <property name="keyboardTracking">
+         <bool>false</bool>
         </property>
-       </widget>
-      </item>
-      <item row="0" column="0">
-       <widget class="QLabel" name="label">
-        <property name="text">
-         <string>current limit [mA]</string>
-        </property>
-       </widget>
-      </item>
-      <item row="1" column="1">
-       <widget class="QDoubleSpinBox" name="V_limit_doubleSpinBox">
         <property name="decimals">
          <number>3</number>
+        </property>
+        <property name="maximum">
+         <double>200.000000000000000</double>
         </property>
         <property name="singleStep">
          <double>0.100000000000000</double>
@@ -86,91 +300,21 @@
         </property>
        </widget>
       </item>
-      <item row="2" column="1">
-       <widget class="QComboBox" name="I_source_range_comboBox">
-        <property name="currentIndex">
-         <number>2</number>
+      <item row="1" column="0">
+       <widget class="QLabel" name="current_limit_label">
+        <property name="text">
+         <string>current limit [mA]</string>
         </property>
-        <item>
-         <property name="text">
-          <string>1e-3</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>1e-2</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>1e-1</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>1</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>3</string>
-         </property>
-        </item>
        </widget>
       </item>
-      <item row="3" column="1">
-       <widget class="QComboBox" name="V_source_range_comboBox">
-        <property name="currentIndex">
-         <number>2</number>
+      <item row="1" column="1">
+       <widget class="QDoubleSpinBox" name="current_limit_mA_doubleSpinBox">
+        <property name="toolTip">
+         <string>highest current at constant voltage</string>
         </property>
-        <item>
-         <property name="text">
-          <string>0.1</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>1</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>6</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>40</string>
-         </property>
-        </item>
-       </widget>
-      </item>
-     </layout>
-    </widget>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="groupBox">
-     <property name="title">
-      <string>source type</string>
-     </property>
-     <layout class="QGridLayout" name="gridLayout_2">
-      <property name="leftMargin">
-       <number>3</number>
-      </property>
-      <property name="topMargin">
-       <number>3</number>
-      </property>
-      <property name="rightMargin">
-       <number>3</number>
-      </property>
-      <property name="bottomMargin">
-       <number>3</number>
-      </property>
-      <property name="spacing">
-       <number>3</number>
-      </property>
-      <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="I_constant_current_doubleSpinBox">
+        <property name="keyboardTracking">
+         <bool>false</bool>
+        </property>
         <property name="decimals">
          <number>3</number>
         </property>
@@ -180,90 +324,92 @@
         <property name="singleStep">
          <double>0.100000000000000</double>
         </property>
+        <property name="value">
+         <double>100.000000000000000</double>
+        </property>
        </widget>
       </item>
-      <item row="0" column="0">
-       <widget class="QRadioButton" name="constant_current_radioButton">
+      <item row="2" column="0">
+       <widget class="QLabel" name="voltage_range_label">
         <property name="text">
-         <string>constant current [mA]</string>
-        </property>
-        <property name="checked">
-         <bool>true</bool>
+         <string>voltage range</string>
         </property>
        </widget>
       </item>
-      <item row="1" column="0">
-       <widget class="QRadioButton" name="constant_voltage_radioButton">
+      <item row="2" column="1">
+       <widget class="QComboBox" name="voltage_range_comboBox">
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="current_range_label">
         <property name="text">
-         <string>constant voltage [V]</string>
+         <string>current range</string>
         </property>
        </widget>
       </item>
-      <item row="1" column="1">
-       <widget class="QDoubleSpinBox" name="V_constant_voltage_doubleSpinBox">
-        <property name="decimals">
-         <number>4</number>
-        </property>
-        <property name="minimum">
-         <double>-20.000000000000000</double>
-        </property>
-        <property name="maximum">
-         <double>20.000000000000000</double>
-        </property>
-        <property name="singleStep">
-         <double>0.100000000000000</double>
-        </property>
+      <item row="3" column="1">
+       <widget class="QComboBox" name="current_range_comboBox">
        </widget>
       </item>
      </layout>
     </widget>
    </item>
    <item>
-    <widget class="QGroupBox" name="groupBox_2">
+    <widget class="QGroupBox" name="reading_groupBox">
      <property name="title">
-      <string>output</string>
+      <string>reading</string>
      </property>
-     <layout class="QGridLayout" name="gridLayout">
+     <layout class="QGridLayout" name="reading_gridLayout">
       <property name="leftMargin">
-       <number>3</number>
+       <number>4</number>
       </property>
       <property name="topMargin">
-       <number>3</number>
+       <number>4</number>
       </property>
       <property name="rightMargin">
-       <number>3</number>
+       <number>4</number>
       </property>
       <property name="bottomMargin">
-       <number>3</number>
+       <number>4</number>
       </property>
       <property name="spacing">
-       <number>3</number>
+       <number>4</number>
       </property>
       <item row="0" column="0">
-       <widget class="QLabel" name="label_3">
+       <widget class="QLabel" name="measured_current_caption_label">
         <property name="text">
-         <string>measured I [mA]</string>
-        </property>
-       </widget>
-      </item>
-      <item row="1" column="0">
-       <widget class="QLabel" name="label_4">
-        <property name="text">
-         <string>measured V [V]</string>
-        </property>
-       </widget>
-      </item>
-      <item row="1" column="1">
-       <widget class="QLineEdit" name="measured_V_lineEdit">
-        <property name="maxLength">
-         <number>20</number>
+         <string>current</string>
         </property>
        </widget>
       </item>
       <item row="0" column="1">
-       <widget class="QLineEdit" name="measured_I_lineEdit">
-        <property name="maxLength">
-         <number>20</number>
+       <widget class="QLabel" name="measured_current_label">
+        <property name="text">
+         <string/>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="measured_voltage_caption_label">
+        <property name="text">
+         <string>voltage</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QLabel" name="measured_voltage_label">
+        <property name="text">
+         <string/>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0" colspan="2">
+       <widget class="QPushButton" name="measure_pushButton">
+        <property name="toolTip">
+         <string>measures the LED again. It is also measured after every change</string>
+        </property>
+        <property name="text">
+         <string>measure</string>
         </property>
        </widget>
       </item>
@@ -271,99 +417,16 @@
     </widget>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="horizontalLayout_3">
-     <property name="spacing">
-      <number>3</number>
+    <widget class="QLabel" name="message_label">
+     <property name="styleSheet">
+      <string notr="true">color: red</string>
      </property>
-     <item>
-      <widget class="QPushButton" name="on_pushButton">
-       <property name="text">
-        <string>ON</string>
-       </property>
-       <property name="checkable">
-        <bool>true</bool>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="off_pushButton">
-       <property name="text">
-        <string>OFF</string>
-       </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="groupBox_3">
-     <property name="title">
-      <string>toggle pulses</string>
+     <property name="text">
+      <string/>
      </property>
-     <layout class="QVBoxLayout" name="verticalLayout_2">
-      <property name="spacing">
-       <number>3</number>
-      </property>
-      <property name="leftMargin">
-       <number>3</number>
-      </property>
-      <property name="topMargin">
-       <number>3</number>
-      </property>
-      <property name="rightMargin">
-       <number>3</number>
-      </property>
-      <property name="bottomMargin">
-       <number>3</number>
-      </property>
-      <item>
-       <widget class="QPushButton" name="toggle_pushButton">
-        <property name="text">
-         <string>toggle</string>
-        </property>
-        <property name="checkable">
-         <bool>true</bool>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <layout class="QHBoxLayout" name="horizontalLayout_4">
-        <item>
-         <widget class="QLabel" name="label_5">
-          <property name="text">
-           <string>time ON [s]</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QDoubleSpinBox" name="toggle_ON_time_doubleSpinBox">
-          <property name="maximum">
-           <double>999.990000000000009</double>
-          </property>
-          <property name="value">
-           <double>2.000000000000000</double>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="label_6">
-          <property name="text">
-           <string>time OFF [s]</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QDoubleSpinBox" name="toggle_OFF_time_doubleSpinBox">
-          <property name="maximum">
-           <double>999.990000000000009</double>
-          </property>
-          <property name="value">
-           <double>2.000000000000000</double>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </item>
-     </layout>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
     </widget>
    </item>
   </layout>

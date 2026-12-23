@@ -64,6 +64,7 @@ class experiment(interactive_ui):
         """
         super().__init__()
         self.smu = smu
+        self.smus = [] if smu is None else [smu]    # all that a measurement reserves for itself
         self.datafile = datafile
         uic.loadUi(os.path.join(os.path.dirname(__file__), self.ui_file), self)
         self.connect_widgets_by_name()
@@ -97,18 +98,19 @@ class experiment(interactive_ui):
         """
         if not self.measurement_has_ended:
             raise RuntimeError('This window is already measuring.')
-        # reserved before the checks, because another measurement can change the settings of the smu for itself
-        if self.smu is not None:
-            self.smu.reserve(self.measurement_type.replace('_', ' '))
+        self.reserved_smus = []
         try:
+            # reserved before the checks, because another measurement can change the settings of the smu for itself
+            for smu in self.smus:
+                smu.reserve(self.measurement_type.replace('_', ' '))
+                self.reserved_smus.append(smu)
             problems = self.setting_problems()
             if problems:
                 raise ValueError('\n'.join(problems))
             # group in which the measurement creates its own group
             self.parent_group = self.datafile if datafile is None else datafile[path]
         except Exception:
-            if self.smu is not None:
-                self.smu.release()
+            self.release_smus()
             raise
         self.measurement_errors = []
         self.warnings = []
@@ -117,6 +119,10 @@ class experiment(interactive_ui):
         self.state_changed.emit()
         self.measurement_thread = threading.Thread(target=self.run_measurement)
         self.measurement_thread.start()
+
+    def release_smus(self):
+        for smu in self.reserved_smus:
+            smu.release()
 
     def setting_problems(self):
         """ returns what prevents a measurement with the present settings, as a list of texts for the user """
@@ -264,8 +270,7 @@ class experiment(interactive_ui):
                 cleanup(error)
             except Exception as exception:
                 cleanup_errors.append(exception)
-        if self.smu is not None:
-            self.smu.release()
+        self.release_smus()
         self.measurement_errors = cleanup_errors if error is None else [error, *cleanup_errors]
         self.measurement_is_running = False
         self.measurement_has_ended = True

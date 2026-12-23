@@ -22,12 +22,9 @@ class transistor_curves(transistor_experiment):
     sweep_label = None
     curve_label = None
 
-    def __init__(self, smu, datafile):
-        """
-        smu : keithley_2600
-        datafile : hdf5_datafile
-        """
-        super().__init__(smu, datafile)
+    def __init__(self, smu, datafile, recorded_instruments=None):
+        """ see transistor_experiment """
+        super().__init__(smu, datafile, recorded_instruments)
         voltage_label = 'V_{} [V]'.format(self.curve_label)
         self.live_plot = live_plot([(voltage_label, 'I_{} [A]'.format(self.curve_label)),
                                     (voltage_label, 'I_{} [A]'.format(self.sweep_label))])
@@ -69,7 +66,7 @@ class transistor_curves(transistor_experiment):
     def measure(self):
         number_of_curves = self.sweep_voltages.size * self.N_measurements
         self.live_plot.clear(number_of_curves=number_of_curves)
-        self.point_duration = max(self.time_per_point, self.smu.measure_point_duration(self.wait_before_reading))
+        self.point_duration = max(self.time_per_point, self.minimum_time_per_point())
         self.curve_duration = self.wait_before_first_point + self.curve_voltages.size * self.point_duration
         self.curves_left = number_of_curves
         self.set_remaining_time(self.curve_duration + self.get_time_after_curve())
@@ -143,6 +140,8 @@ class transistor_curves(transistor_experiment):
             points_left = self.curve_voltages.size - point_number - 1
             self.set_remaining_time(points_left * self.point_duration + self.get_time_after_curve())
         self.smu.output_off(self.channels_in_use)
+        if self.LED is not None:
+            self.LED.stop_pulses()      # until the next curve
         self.save_curve()
 
     def create_curve_group(self, sweep_voltage, measurement_counter):

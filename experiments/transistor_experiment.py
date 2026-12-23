@@ -15,27 +15,48 @@ class transistor_experiment(experiment):
     What experiments with a transistor have in common: a series of points. In each point the gate and drain voltages are
     set, and both currents are read at the same time. The points follow a fixed clock, see time_per_point.
 
-    The window needs GS_channel_comboBox and DS_channel_comboBox, time_per_point_doubleSpinBox and
-    minimum_time_per_point_label.
+    Other instruments can be recorded with the transistor, see recorded_instruments in __init__. An LED is then switched
+    and measured in each point, together with the transistor.
+
+    The window needs GS_channel_comboBox and DS_channel_comboBox, time_per_point_doubleSpinBox,
+    minimum_time_per_point_label and recorded_instruments_label.
     """
 
     # s, in each point, from setting the voltages to reading the currents. A setting of the window in some experiments
     wait_before_reading = 0
+    # s, that the LED adds to each point: a command and a reply more. An estimate, not measured yet
+    LED_overhead = 0.003
 
-    def __init__(self, smu, datafile):
+    def __init__(self, smu, datafile, recorded_instruments=None):
         """
         smu : keithley_2600
         datafile : hdf5_datafile
+        recorded_instruments : dict, optional
+            {name: window of the instrument}. Their settings are saved with each measurement as attributes named
+            <name>_<setting>, from get_settings() of the window. With the name 'LED', a keithley_2600_LED_driver_ui, the
+            LED is also switched and measured in each point
         """
         super().__init__(smu, datafile)
+        self.recorded_instruments = recorded_instruments or {}
+        self.recorded_instruments_label.setText('also recording: ' + ', '.join(
+            window.windowTitle() for window in self.recorded_instruments.values()))
+        self.recorded_instruments_label.setVisible(bool(self.recorded_instruments))
+        self.LED = self.recorded_instruments.get('LED')
+        if self.LED is not None:
+            self.smus.append(self.LED.smu)
         self.data = collections.defaultdict(list)       # dataset name : one value for each point
         self.time_per_point_doubleSpinBox.valueChanged.connect(self.show_minimum_time_per_point)
         self.smu.signals.nplc_changed.connect(self.show_minimum_time_per_point)
         self.show_minimum_time_per_point()
 
+    def minimum_time_per_point(self):
+        """ in s """
+        minimum = self.smu.measure_point_duration(self.wait_before_reading)
+        return minimum if self.LED is None else minimum + self.LED_overhead
+
     def show_minimum_time_per_point(self):
         """ in red if time_per_point is below it: the measurement then takes the minimum """
-        minimum = round(self.smu.measure_point_duration(self.wait_before_reading), 3)
+        minimum = round(self.minimum_time_per_point(), 3)
         self.minimum_time_per_point_label.setText('minimum time per point: {:.3f} s'.format(minimum))
         is_too_short = 0 < self.time_per_point < minimum
         self.minimum_time_per_point_label.setStyleSheet('color: red' if is_too_short else '')
@@ -48,7 +69,16 @@ class transistor_experiment(experiment):
     def prepare(self):
         self.channels = self.get_channels()
         self.channels_in_use = list(self.channels.values())
-        self.labels_at_current_limit = set()
+        self.labels_at_limit = set()        # see warn_of_limit()
+        for name, window in self.recorded_instruments.items():
+            self.save_attributes({'{}_{}'.format(name, setting): value
+                                  for setting, value in window.get_settings().items()})
+        if self.LED is not None:
+            self.LED.stop_pulses()      # until the first point
+            on_time, off_time = self.LED.get_pulse_times(self.time_per_point)
+            is_rounded = abs(on_time - self.LED.pulse_on_time) + abs(off_time - self.LED.pulse_off_time) > 1e-6
+            if self.LED.light == 'pulses' and is_rounded:
+                self.add_warning('The LED pulses last whole points: {:g} s on, {:g} s off.'.format(on_time, off_time))
 
     def start_points(self):
         """ to call before the first point, and before the first point of each curve """
@@ -57,7 +87,7 @@ class transistor_experiment(experiment):
 
     def measure_point(self, voltages):
         """
-        Measures one point and stores it in data. Its time is that of setting the voltages.
+        Measures one point and stores it in data. Its time is that of setting the voltages, right after the LED.
 
         voltages : dict
             {'DS': voltage, 'GS': voltage}, in V
@@ -66,9 +96,19 @@ class transistor_experiment(experiment):
         readings : dict
             {'DS': (current, voltage), 'GS': (current, voltage)}, as measured in A and V
         """
+        if self.LED is not None:
+            self.LED.start_point(time.perf_counter() - self.first_point_time, self.time_per_point,
+                                 self.wait_before_reading)
         point_time = time.perf_counter() - self.first_point_time
         readings = self.smu.measure_point({self.channels[label]: voltage for label, voltage in voltages.items()},
                                           self.wait_before_reading)
+        if self.LED is not None:
+            LED_output, LED_current, LED_voltage, LED_compliance = self.LED.finish_point()
+            self.data['LED_output'].append(LED_output)
+            self.data['measured_I_LED'].append(LED_current)
+            self.data['measured_V_LED'].append(LED_voltage)
+            if LED_output and LED_compliance:
+                self.warn_of_limit('LED', 'The LED reached its limit, see its window.')
         self.data['time'].append(point_time)
         for label, voltage in voltages.items():
             measured_current, measured_voltage, compliance = readings[self.channels[label]]
@@ -76,8 +116,13 @@ class transistor_experiment(experiment):
             self.data['measured_V_' + label].append(measured_voltage)
             self.data['calculated_V_' + label].append(voltage)
             self.data['compliance_V_' + label].append(compliance)
-            if compliance and label not in self.labels_at_current_limit:
-                self.labels_at_current_limit.add(label)
-                self.add_warning('I_{} reached the current limit, first at {}.'.format(label, ', '.join(
+            if compliance:
+                self.warn_of_limit(label, 'I_{} reached the current limit, first at {}.'.format(label, ', '.join(
                     'V_{} = {:g} V'.format(name, V) for name, V in voltages.items())))
         return {label: readings[self.channels[label]][:2] for label in voltages}
+
+    def warn_of_limit(self, label, warning):
+        """ label : 'DS', 'GS' or 'LED'. Only the first warning of each one in a measurement is shown """
+        if label not in self.labels_at_limit:
+            self.labels_at_limit.add(label)
+            self.add_warning(warning)

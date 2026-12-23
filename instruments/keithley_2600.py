@@ -350,6 +350,33 @@ class keithley_2600(visa_instrument):
         return self.convert_reading(self.query_values(
             'local i, v = smu{0}.measure.iv() print(i, v, smu{0}.source.compliance, errorqueue.count)'.format(ch)))
 
+    def start_measuring(self, ch, wait=0):
+        """
+        First half of measure. It doesn't wait for the reading, so that another Keithley can measure at the same time.
+        finish_measuring returns the reading. TSP: smuX.measure.overlappediv, see measure_point_function
+
+        ch : str
+            channel, 'a' or 'b'
+        wait : float
+            time in s before measuring
+        """
+        # without asking for errors, which would take time: finish_measuring does it
+        super().write('delay({1}) smu{0}.measure.overlappediv(smu{0}.nvbuffer1, smu{0}.nvbuffer2)'.format(ch, wait))
+
+    def finish_measuring(self, ch):
+        """
+        To call after start_measuring. Waits until the reading is ready.
+
+        ch : str
+            channel, 'a' or 'b'
+
+        Returns
+        current, voltage, compliance : see measure
+        """
+        return self.convert_reading(self.query_values(
+            'waitcomplete() print(smu{0}.nvbuffer1.readings[1], smu{0}.nvbuffer2.readings[1], '
+            'smu{0}.source.compliance, errorqueue.count)'.format(ch)))
+
     def measure_point(self, voltages, wait=0.02):
         """
         Sets the voltage of one or both channels, waits, and measures these channels at the same time. The channels must
