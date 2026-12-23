@@ -768,6 +768,9 @@ class experiment_planner(QtWidgets.QWidget):
         self.measurement_timer = QTimer(self)
         self.measurement_timer.setInterval(100)
         self.measurement_timer.timeout.connect(self.check_measurement)
+        for experiment in experiments.values():
+            if hasattr(experiment, 'state_changed'):
+                experiment.state_changed.connect(self.keep_start_buttons_disabled)
         self.setup_ui()
         self.add_group()
 
@@ -1418,6 +1421,11 @@ class experiment_planner(QtWidgets.QWidget):
             if not is_measurement_action(experiment):
                 # the planner still changes their settings: widgets of a disabled window can be set from the code
                 experiment.setEnabled(can_edit)
+
+    def keep_start_buttons_disabled(self):
+        """ a window enables its start button when its measurement ends, but not while a plan is running """
+        if self.plan_is_running:
+            self.set_plan_controls()
 
     def running_measurements(self):
         """ names of the measurement actions whose measurement is running, also if started from their own window """

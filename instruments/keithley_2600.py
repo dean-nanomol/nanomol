@@ -28,6 +28,8 @@ class keithley_2600(visa_instrument):
     The Keithley doesn't reply to a command that it can't carry out, for example a voltage above the range: it stores an
     error and carries on with the old value. This driver asks for stored errors after every command and with every
     measurement, and raises them.
+
+    One measurement at a time can use the Keithley, see reserve.
     """
 
     id_reply_contains = 'Keithley Instruments Inc., Model 26'
@@ -88,6 +90,8 @@ class keithley_2600(visa_instrument):
         """ Called once connected and identified: outputs off and default settings, whatever was set before. """
         self.voltage_ranges = self.voltage_ranges_by_model['0' if self.model[2] == '0' else '1']
         self.current_ranges = self.current_ranges_by_model['0' if self.model[2] == '0' else '1']
+        self.used_by = None             # name of the measurement that is using the Keithley, see reserve
+        self.usage = usage_signal()     # usage.changed is emitted when used_by changes
         super().write('errorqueue.clear()')    # errors stored before connecting
         self.reset()
         # sent as one line, because the Keithley runs each line it receives on its own
@@ -103,6 +107,27 @@ class keithley_2600(visa_instrument):
             self.set_current_limit(ch, self.default_current_limit)
             self.set_voltage_limit(ch, self.default_voltage_limit)
             self.set_current_measure_range(ch, 'auto')
+
+    # ---- use by measurements
+
+    def reserve(self, measurement):
+        """
+        Reserves the Keithley for a measurement, until release is called. Raises an error if another one is using it.
+        The window of the Keithley can't be used meanwhile. Commands are not blocked: every measurement has to call this.
+
+        measurement : str
+            name shown to the user, for example 'transfer'
+        """
+        with self.lock:
+            if self.used_by is not None:
+                raise RuntimeError('{} is in use by another measurement: {}'.format(self, self.used_by))
+            self.used_by = measurement
+        self.usage.changed.emit()
+
+    def release(self):
+        """ to call at the end of the measurement that called reserve """
+        self.used_by = None
+        self.usage.changed.emit()
 
     # ---- communication
 
@@ -430,6 +455,11 @@ def format_value(value, unit, number_format='{:#.5g}'):
     return (number_format + ' {}{}').format(value / 10**exponent, prefixes[exponent], unit)
 
 
+class usage_signal(QtCore.QObject):
+    """ Qt only allows signals in a QObject, which the driver is not. """
+    changed = QtCore.pyqtSignal()
+
+
 class keithley_2600_channel_ui(interactive_ui):
     """
     Part of the window of the Keithley for one channel: readings, source and settings.
@@ -611,6 +641,9 @@ class keithley_2600_ui(interactive_ui):
     refused the change. Errors are shown in the window. Opening the window changes nothing in the Keithley. Closing it
     turns the outputs off that it shows as ON.
 
+    The window can't be used while a measurement uses the Keithley. It is not updated either, so that it doesn't slow
+    the measurement down: it shows the settings again at the end.
+
     keithley : keithley_2600
     """
     measured = QtCore.pyqtSignal(dict, str)     # reading of each channel, error message
@@ -621,8 +654,6 @@ class keithley_2600_ui(interactive_ui):
         self.is_measuring = False
         uic.loadUi(os.path.join(os.path.dirname(__file__), 'keithley_2600.ui'), self)
         self.setWindowTitle('Keithley {}'.format(keithley.model))
-        self.identity_label.setText('Keithley {0.model}, serial number {0.serial_number}, firmware {0.firmware}'.format(
-            keithley))
         self.resistance_channel_comboBox.addItems([ch.upper() for ch in keithley.channels])
         self.connect_widgets_by_name()
         self.channel_uis = {ch: keithley_2600_channel_ui(self, ch) for ch in keithley.channels}
@@ -634,8 +665,8 @@ class keithley_2600_ui(interactive_ui):
         self.outputs_off_pushButton.clicked.connect(lambda: self.run_action(self.keithley.output_off))
         self.measure_resistance_pushButton.clicked.connect(self.measure_resistance)
         self.measured.connect(self.show_readings)
-        self.show_message('')
-        self.show_settings()
+        self.keithley.usage.changed.connect(self.show_usage)
+        self.show_usage()
 
     def run_action(self, action, *arguments):
         """ Calls action(*arguments), shows its error in the window if it raises one, then shows the settings """
@@ -655,6 +686,20 @@ class keithley_2600_ui(interactive_ui):
         for ch, channel_ui in self.channel_uis.items():
             channel_settings = {name[2:]: value for name, value in settings.items() if name.startswith(ch + '_')}
             channel_ui.show_settings(channel_settings, self.keithley.get_state(ch))
+
+    def show_usage(self):
+        """ freezes the window while a measurement uses the Keithley, and shows which one """
+        # what counts is used_by now: when this runs, the next measurement may already have started
+        used_by = self.keithley.used_by
+        identity = 'Keithley {0.model}, serial number {0.serial_number}, firmware {0.firmware}'.format(self.keithley)
+        self.identity_label.setText(identity if used_by is None else '{}, in use by: {}'.format(identity, used_by))
+        if used_by is None:
+            self.run_action(self.controls_widget.setEnabled, True)      # also shows the settings
+        else:
+            self.measure_continuously_pushButton.setChecked(False)
+            self.controls_widget.setEnabled(False)
+            for channel_ui in self.channel_uis.values():
+                channel_ui.output_pushButton.setText('in use')      # not OFF, while the measurement turns it on
 
     # ---- measure
 
@@ -721,7 +766,7 @@ class keithley_2600_ui(interactive_ui):
     def closeEvent(self, event):
         self.measure_continuously_pushButton.setChecked(False)
         channels_on = [ch for ch, channel_ui in self.channel_uis.items() if channel_ui.output_pushButton.isChecked()]
-        if channels_on:
+        if channels_on and self.keithley.used_by is None:
             self.run_action(self.keithley.output_off, channels_on)
         event.accept()
 

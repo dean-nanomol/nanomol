@@ -19,13 +19,18 @@ class current_vs_time(experiment):
 
     ui_file = 'current_vs_time.ui'
     measurement_type = 'current_vs_time'
+    changeable_settings = ('V_GS', 'V_DS', 'duration')
 
     def __init__(self, smu, datafile):
         super().__init__(smu, datafile)
         self.shutdown_pushbutton.clicked.connect(self.shutdown)
         self.live_plot = live_plot([('time [s]', 'I_GS [A]'), ('time [s]', 'I_DS [A]')])
         self.plot_layout.addWidget(self.live_plot)
+        self.state_changed.connect(lambda: self.shutdown_pushbutton.setEnabled(self.measurement_has_ended))
         self.data = None    # measured data that is not saved yet
+
+    def setting_problems(self):
+        return self.smu_problems([self.GS_channel, self.DS_channel], {'V_GS': self.V_GS, 'V_DS': self.V_DS})
 
     def measure(self):
         self.channels_in_use = [self.GS_channel, self.DS_channel]

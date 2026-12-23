@@ -41,6 +41,14 @@ class transistor_curves(experiment):
             return None
         return super().get_parent_group(datafile, path)
 
+    def setting_problems(self):
+        problems = self.smu_problems([self.GS_channel, self.DS_channel], {
+            name: getattr(self, name) for name in ('V_DS_min', 'V_DS_max', 'V_GS_min', 'V_GS_max')})
+        for label in ('DS', 'GS'):
+            if getattr(self, 'V_{}_min'.format(label)) > getattr(self, 'V_{}_max'.format(label)):
+                problems.append('V_{0}_min is above V_{0}_max.'.format(label))
+        return problems
+
     def measure(self):
         self.sweep_channel = getattr(self, self.sweep_label + '_channel')
         self.curve_channel = getattr(self, self.curve_label + '_channel')

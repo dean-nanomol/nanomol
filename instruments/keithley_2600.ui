@@ -40,197 +40,218 @@
     </widget>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="channels_horizontalLayout">
-     <property name="leftMargin">
-      <number>0</number>
-     </property>
-     <property name="topMargin">
-      <number>0</number>
-     </property>
-     <property name="rightMargin">
-      <number>0</number>
-     </property>
-     <property name="bottomMargin">
-      <number>0</number>
-     </property>
-     <property name="spacing">
-      <number>4</number>
-     </property>
-    </layout>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="buttons_horizontalLayout">
-     <property name="leftMargin">
-      <number>0</number>
-     </property>
-     <property name="topMargin">
-      <number>0</number>
-     </property>
-     <property name="rightMargin">
-      <number>0</number>
-     </property>
-     <property name="bottomMargin">
-      <number>0</number>
-     </property>
-     <property name="spacing">
-      <number>4</number>
-     </property>
-     <item>
-      <widget class="QPushButton" name="measure_once_pushButton">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-         <horstretch>1</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-       <property name="toolTip">
-        <string>Measures each channel whose output is on, once.</string>
-       </property>
-       <property name="text">
-        <string>measure once</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="measure_continuously_pushButton">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-         <horstretch>1</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-       <property name="toolTip">
-        <string>Measures each channel whose output is on, again and again, until pressed again.</string>
-       </property>
-       <property name="text">
-        <string>measure continuously</string>
-       </property>
-       <property name="checkable">
-        <bool>true</bool>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="reset_pushButton">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-         <horstretch>1</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-       <property name="toolTip">
-        <string>Turns all outputs off and sets all settings to default: 0 V, automatic ranges, nplc 1,
-and the default limits of the driver.</string>
-       </property>
-       <property name="text">
-        <string>reset to default settings</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QFrame" name="outputs_off_frame">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-         <horstretch>1</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-       <property name="styleSheet">
-        <string notr="true">#outputs_off_frame {border: 2px solid #5b7f9e; border-radius: 3px}</string>
-       </property>
-       <layout class="QHBoxLayout" name="outputs_off_horizontalLayout">
-        <property name="leftMargin">
-         <number>2</number>
-        </property>
-        <property name="topMargin">
-         <number>2</number>
-        </property>
-        <property name="rightMargin">
-         <number>2</number>
-        </property>
-        <property name="bottomMargin">
-         <number>2</number>
-        </property>
-        <property name="spacing">
-         <number>4</number>
-        </property>
-        <item>
-         <widget class="QPushButton" name="outputs_off_pushButton">
-          <property name="toolTip">
-           <string>Turns the outputs of all channels off at once.</string>
-          </property>
-          <property name="text">
-           <string>turn all outputs off</string>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="resistance_groupBox">
-     <property name="toolTip">
-      <string>Measured voltage divided by measured current, with the source as it is.
-The output has to be on, with a source value other than 0.</string>
-     </property>
-     <property name="title">
-      <string>resistance (measured voltage / measured current)</string>
-     </property>
-     <layout class="QHBoxLayout" name="resistance_horizontalLayout">
+    <widget class="QWidget" name="controls_widget" native="true">
+     <layout class="QVBoxLayout" name="controls_verticalLayout">
       <property name="leftMargin">
-       <number>4</number>
+       <number>0</number>
       </property>
       <property name="topMargin">
-       <number>4</number>
+       <number>0</number>
       </property>
       <property name="rightMargin">
-       <number>4</number>
+       <number>0</number>
       </property>
       <property name="bottomMargin">
-       <number>4</number>
+       <number>0</number>
       </property>
       <property name="spacing">
        <number>4</number>
       </property>
       <item>
-       <widget class="QLabel" name="resistance_channel_label">
-        <property name="text">
-         <string>channel</string>
+       <layout class="QHBoxLayout" name="channels_horizontalLayout">
+        <property name="leftMargin">
+         <number>0</number>
         </property>
-       </widget>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <property name="spacing">
+         <number>4</number>
+        </property>
+       </layout>
       </item>
       <item>
-       <widget class="QComboBox" name="resistance_channel_comboBox">
-        <property name="toolTip">
-         <string>Channel to measure.</string>
+       <layout class="QHBoxLayout" name="buttons_horizontalLayout">
+        <property name="leftMargin">
+         <number>0</number>
         </property>
-       </widget>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <property name="spacing">
+         <number>4</number>
+        </property>
+        <item>
+         <widget class="QPushButton" name="measure_once_pushButton">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>1</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>Measures each channel whose output is on, once.</string>
+          </property>
+          <property name="text">
+           <string>measure once</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="measure_continuously_pushButton">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>1</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>Measures each channel whose output is on, again and again, until pressed again.</string>
+          </property>
+          <property name="text">
+           <string>measure continuously</string>
+          </property>
+          <property name="checkable">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="reset_pushButton">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>1</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>Turns all outputs off and sets all settings to default: 0 V, automatic ranges, nplc 1,
+and the default limits of the driver.</string>
+          </property>
+          <property name="text">
+           <string>reset to default settings</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QFrame" name="outputs_off_frame">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>1</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="styleSheet">
+           <string notr="true">#outputs_off_frame {border: 2px solid #5b7f9e; border-radius: 3px}</string>
+          </property>
+          <layout class="QHBoxLayout" name="outputs_off_horizontalLayout">
+           <property name="leftMargin">
+            <number>2</number>
+           </property>
+           <property name="topMargin">
+            <number>2</number>
+           </property>
+           <property name="rightMargin">
+            <number>2</number>
+           </property>
+           <property name="bottomMargin">
+            <number>2</number>
+           </property>
+           <property name="spacing">
+            <number>4</number>
+           </property>
+           <item>
+            <widget class="QPushButton" name="outputs_off_pushButton">
+             <property name="toolTip">
+              <string>Turns the outputs of all channels off at once.</string>
+             </property>
+             <property name="text">
+              <string>turn all outputs off</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
-       <widget class="QPushButton" name="measure_resistance_pushButton">
+       <widget class="QGroupBox" name="resistance_groupBox">
         <property name="toolTip">
          <string>Measured voltage divided by measured current, with the source as it is.
 The output has to be on, with a source value other than 0.</string>
         </property>
-        <property name="text">
-         <string>measure resistance</string>
+        <property name="title">
+         <string>resistance (measured voltage / measured current)</string>
         </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QLineEdit" name="resistance_lineEdit">
-        <property name="toolTip">
-         <string>Measured voltage divided by measured current, with the source as it is.
+        <layout class="QHBoxLayout" name="resistance_horizontalLayout">
+         <property name="leftMargin">
+          <number>4</number>
+         </property>
+         <property name="topMargin">
+          <number>4</number>
+         </property>
+         <property name="rightMargin">
+          <number>4</number>
+         </property>
+         <property name="bottomMargin">
+          <number>4</number>
+         </property>
+         <property name="spacing">
+          <number>4</number>
+         </property>
+         <item>
+          <widget class="QLabel" name="resistance_channel_label">
+           <property name="text">
+            <string>channel</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="resistance_channel_comboBox">
+           <property name="toolTip">
+            <string>Channel to measure.</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="measure_resistance_pushButton">
+           <property name="toolTip">
+            <string>Measured voltage divided by measured current, with the source as it is.
 The output has to be on, with a source value other than 0.</string>
-        </property>
-        <property name="alignment">
-         <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-        </property>
-        <property name="readOnly">
-         <bool>true</bool>
-        </property>
+           </property>
+           <property name="text">
+            <string>measure resistance</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLineEdit" name="resistance_lineEdit">
+           <property name="toolTip">
+            <string>Measured voltage divided by measured current, with the source as it is.
+The output has to be on, with a source value other than 0.</string>
+           </property>
+           <property name="alignment">
+            <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+           </property>
+           <property name="readOnly">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+        </layout>
        </widget>
       </item>
      </layout>

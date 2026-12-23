@@ -250,6 +250,19 @@
     </layout>
    </item>
    <item>
+    <widget class="QLabel" name="message_label">
+     <property name="styleSheet">
+      <string notr="true">color: red</string>
+     </property>
+     <property name="text">
+      <string/>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
     <layout class="QVBoxLayout" name="plot_layout"/>
    </item>
    <item>

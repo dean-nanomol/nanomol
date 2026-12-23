@@ -34,6 +34,7 @@ class wait(experiment):
 
     ui_file = 'wait.ui'
     measurement_type = 'wait'
+    changeable_settings = ('wait_time',)
 
     # s, how often a running wait checks whether it was stopped or its wait time was changed
     check_interval = 0.05

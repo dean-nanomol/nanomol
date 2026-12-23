@@ -175,6 +175,19 @@ Can be changed while waiting: press enter to apply the new value.</string>
     </layout>
    </item>
    <item>
+    <widget class="QLabel" name="message_label">
+     <property name="styleSheet">
+      <string notr="true">color: red</string>
+     </property>
+     <property name="text">
+      <string/>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
     <spacer name="bottom_verticalSpacer">
      <property name="orientation">
       <enum>Qt::Vertical</enum>

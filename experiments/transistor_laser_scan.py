@@ -77,6 +77,10 @@ class transistor_laser_scan(interactive_ui):
                         time.sleep(self.delay_grid)
                 if not self.grid_scan_is_running:
                     break
+        except Exception as error:
+            self.progress_lineEdit.setText('stopped by an error: {}'.format(error))
+            self.parameter_sweep_is_running = False     # its next scans would most likely fail too
+            raise
         finally:
             # also after an error, so that a new scan can start and the laser doesn't stay on
             self.grid_scan_is_running = False
@@ -190,19 +194,24 @@ class transistor_laser_scan(interactive_ui):
         self.laserOFF_group.attrs.create('laser_ON', 0)
         self.laserOFF_group.attrs.create('shutter_state',
                                          int(self.shutter_controller.shutter_is_open(self.shutter_number_635nm)))
-        self.transfer.start_measurement(datafile=self.datafile, path=self.laserOFF_group.name)
-        self.transfer.measurement_thread.join()
+        self.measure_transfer(self.laserOFF_group)
         self.shutter_controller.open_shutter(self.shutter_number_635nm)
         self.laserON_group = self.active_point_group.create_group('laser_ON')
         self.laserON_group.attrs.create('laser_ON', 1)
         self.laserON_group.attrs.create('shutter_state',
                                         int(self.shutter_controller.shutter_is_open(self.shutter_number_635nm)))
-        self.transfer.start_measurement(datafile=self.datafile, path=self.laserON_group.name)
-        self.transfer.measurement_thread.join()
+        self.measure_transfer(self.laserON_group)
         self.shutter_controller.close_shutter(self.shutter_number_635nm)
         self.active_point_group.attrs.create('X_measured', self.stage_X.position)
         self.active_point_group.attrs.create('Y_measured', self.stage_Y.position)
         self.update_progress()
+    
+    def measure_transfer(self, data_group):
+        """ measures and saves a transfer in data_group. Raises an error if it fails, which stops the scan """
+        self.transfer.start_measurement(datafile=self.datafile, path=data_group.name)
+        self.transfer.measurement_thread.join()
+        if self.transfer.measurement_errors:
+            raise RuntimeError('the transfer failed: {}'.format(self.transfer.measurement_errors[0]))
         
     def save_scan_attrs(self):
         scan_label = self.datafile.get_unique_group_name(self.datafile, basename=self.description, max_N=99)
