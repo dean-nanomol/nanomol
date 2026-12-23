@@ -35,7 +35,7 @@ import time
 import traceback
 from PyQt6 import QtWidgets
 from PyQt6.QtCore import Qt, QTimer, QRect, QSize, QPoint
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QFont, QPalette
 
 # Optional hints on how to show the settings of each experiment, by experiment class name.
 # labels : setting name -> label shown in the table. Settings without a label use their name.
@@ -778,13 +778,17 @@ class experiment_planner(QtWidgets.QWidget):
     def setup_ui(self):
         self.setWindowTitle('experiment planner')
         self.resize(1500, 800)
+        # The menus and buttons follow the light or dark mode of Windows, so the table has to follow it too: a transparent
+        # grey is a bit darker than a light window and a bit lighter than a dark one. The running action has the accent
+        # color of Windows. The labels stay readable while a plan is running, when the table is disabled.
+        text_color, accent_color = [self.palette().color(QPalette.ColorGroup.Active, role)
+                                    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Highlight)]
         self.setStyleSheet("""
-            QWidget#plan_table { background-color: white; }
-            QFrame#table_cell { background-color: #e6e9ed; }
-            QFrame#table_header { background-color: #cdd1d9; }
-            QFrame#table_cell[active="true"], QFrame#action_row[active="true"] QFrame#table_cell { background-color: #ffe9a8; }
-            QFrame#table_cell QLabel, QFrame#table_header QLabel, QFrame#table_cell QCheckBox { color: #202020; }
-            """)
+            QFrame#table_cell {{ background-color: rgba(128, 128, 128, 12%); }}
+            QFrame#table_header {{ background-color: rgba(128, 128, 128, 30%); }}
+            QFrame#action_row[active="true"] QFrame#table_cell {{ background-color: rgba({}, {}, {}, 35%); }}
+            QFrame#table_cell QLabel {{ color: {}; }}
+            """.format(accent_color.red(), accent_color.green(), accent_color.blue(), text_color.name()))
         layout = QtWidgets.QVBoxLayout(self)
         # description of the sample, saved as attribute of the plan group in the datafile
         sample_layout = QtWidgets.QHBoxLayout()
@@ -859,7 +863,6 @@ class experiment_planner(QtWidgets.QWidget):
                 header_layout.addWidget(header_cell)
         # table of groups, in a scroll area so the plan can be arbitrarily long
         self.table_widget = QtWidgets.QWidget()
-        self.table_widget.setObjectName('plan_table')
         table_layout = QtWidgets.QVBoxLayout(self.table_widget)
         table_layout.setContentsMargins(0, 0, 0, 0)
         table_layout.setSpacing(2)
