@@ -15,6 +15,7 @@ import os
 import threading
 import traceback
 from collections import namedtuple
+from IPython import get_ipython
 from PyQt6 import QtCore, QtWidgets, uic
 from nanomol.experiments.current_vs_time import current_vs_time
 from nanomol.experiments.experiment_planner import experiment_planner
@@ -86,6 +87,7 @@ class experiment_launcher(QtWidgets.QWidget):
     """
 
     search_finished = QtCore.pyqtSignal(list, list)    # what find_instruments returns
+    console_is_closing = QtCore.pyqtSignal()
     # soft yellow with black text, also in the opened list, where dark mode would otherwise write in white
     highlight = '''QComboBox, QComboBox QAbstractItemView, QComboBox QAbstractItemView::item {
                        background-color: #dcc681; color: black; }
@@ -367,6 +369,27 @@ class experiment_launcher(QtWidgets.QWidget):
             self.windows[name] = experiment_lines[name].window(self)
         return self.windows[name]
 
+    def run(self):
+        """
+        Shows the launcher. Returns when the last window is closed, and also when the user closes or restarts the console
+        with windows open: Python is then ended 2.5 s later without closing any window, so the instruments have to be
+        closed before. When Spyder itself is closed, Python is ended at once, and nothing can be done.
+        """
+        def leave_windows(change):      # called in a thread of the console
+            self.console_is_closing.emit()
+
+        self.show()
+        self.console_is_closing.connect(QtWidgets.QApplication.exit, QtCore.Qt.ConnectionType.QueuedConnection)
+        console = get_ipython()         # None if this doesn't run in an IPython console, such as those of Spyder
+        if console is not None:
+            console.observe(leave_windows, 'exit_now')
+        try:
+            QtWidgets.QApplication.exec()
+        except KeyboardInterrupt:       # the console also sends this when it closes
+            pass
+        if console is not None:
+            console.unobserve(leave_windows, 'exit_now')
+
     def stop_measurements(self):
         """ stops the measurements that are still running, and waits until they have turned off what they use """
         running = True
@@ -380,7 +403,11 @@ class experiment_launcher(QtWidgets.QWidget):
 
     def close_instruments(self):
         """ closes the instruments and the datafile, each of them also if another one can't be closed """
+        planner = self.windows.get('experiment planner')
+        if planner is not None:
+            planner.stop_plan()
         self.stop_measurements()
+        QtWidgets.QApplication.processEvents()      # the planner notes that its measurement and its plan have ended
         for item in [*self.connected.values(), self.datafile]:
             try:
                 if item is not None:
@@ -394,6 +421,5 @@ if __name__ == '__main__' :
 
     app = QtWidgets.QApplication([])
     launcher = experiment_launcher()
-    launcher.show()
-    app.exec()    # returns when the last window is closed
+    launcher.run()
     launcher.close_instruments()
