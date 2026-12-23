@@ -1,0 +1,53 @@
+# Saves the repository's clone and view statistics, which GitHub otherwise
+# deletes after 14 days. Data is kept on a separate 'traffic-data' branch
+# (clones.csv, views.csv and a README.md summary), so main stays clean.
+#
+# Setup (once): create a fine-grained personal access token with access to this
+# repository and the permission "Administration: Read-only", and save it as a
+# repository secret named TRAFFIC_TOKEN.
+
+name: Record traffic stats
+
+on:
+  schedule:
+    - cron: "23 4 * * *"   # daily, 04:23 UTC
+  workflow_dispatch:         # allows a manual run from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main (for the script)
+        uses: actions/checkout@v4
+        with:
+          path: code
+
+      - name: Check out or create the traffic-data branch
+        run: |
+          git clone --quiet "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+          cd data
+          if git ls-remote --exit-code --heads origin traffic-data > /dev/null; then
+            git checkout --quiet traffic-data
+          else
+            git checkout --quiet --orphan traffic-data
+            git rm -rf --quiet .
+          fi
+
+      - name: Fetch and merge traffic data
+        working-directory: data
+        env:
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+        run: python ../code/.github/scripts/record_traffic.py
+
+      - name: Commit and push
+        working-directory: data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add clones.csv views.csv README.md
+          git diff --cached --quiet || git commit --quiet -m "Update traffic stats"
+          git push --quiet origin traffic-data
