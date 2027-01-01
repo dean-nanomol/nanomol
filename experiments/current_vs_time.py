@@ -5,158 +5,138 @@ Created on Mon Sep  4 17:50:35 2023
 @author: deankos
 """
 
-import numpy as np
+import collections
+import math
 import threading
 import time
-import os
-import pyqtgraph as pg
-from PyQt5 import QtWidgets, uic
-from PyQt5.QtCore import pyqtSignal
-from nanomol.instruments.keithley_2600A import keithley_2600A, keithley_2600A_ui
-from nanomol.utils.interactive_ui import interactive_ui
-from nanomol.utils.hdf5_datafile import hdf5_datafile
-from nanomol.utils.hdf5_viewer import hdf5_viewer
+from nanomol.experiments.transistor_experiment import transistor_experiment
+from nanomol.utils.live_plot import live_plot
 
-class current_vs_time(interactive_ui):
+
+class current_vs_time(transistor_experiment):
     """
-    Class to measure transistor output over time. Set V_GS and V_DS and start measurement.
-    Measurements always record time and measured V and I values for both channels.
-    Run measurement until the time limit, or set time limit to -1 to run indefinitely.
+    Window to measure both currents of a transistor over time, at constant V_GS and V_DS. The voltages can be changed
+    during the measurement, and so can the duration. A duration of -1 measures until stopped.
+
+    With 'none' as gate channel, only the drain is used: for two-terminal devices, or a Keithley with one channel.
+    The data is saved while it is measured, see save_interval.
     """
-    
-    update_plots_signal = pyqtSignal()
-    
-    def __init__(self, datafile, smu):
-        super().__init__()
-        self.datafile = datafile
-        self.smu = smu
-        ui_file_path = os.path.join(os.path.dirname(__file__), 'current_vs_time.ui')
-        uic.loadUi(ui_file_path, self)
-        self.connect_widgets_by_name()
-        self.start_pushbutton.clicked.connect(self.start_measurement)
-        self.stop_pushbutton.clicked.connect(self.stop_measurement)
-        self.reset_plot_widgets_pushbutton.clicked.connect(self.setup_plot_widgets)
-        self.shutdown_pushbutton.clicked.connect(self.shutdown)
-        self.update_plots_signal.connect(self.update_plots)
-        self.setup_plot_widgets()
-        self.measurement_is_running = False
-        
-    def start_measurement(self):
-        if not self.measurement_is_running:  # do nothing if measurement is already running
-            self.measurement_is_running = True
-            measurement_thread = threading.Thread(target=self.run_measurement)
-            measurement_thread.start()
-            
-    def stop_measurement(self):
-        if self.measurement_is_running:
-            self.measurement_is_running = False
-            
-    def run_measurement(self):
-        self.clear_plots()
-        self.configure_measurement()
-        self.create_new_plot_lines()
-        self.smu.set_source_level(self.ch_GS, 'v', self.V_GS)
-        self.smu.set_source_level(self.ch_DS, 'v', self.V_DS)
-        active_V_GS = self.V_GS
-        active_V_DS = self.V_DS
-        t0 = time.time()
-        t = 0
-        self.smu.set_output(self.ch_GS, 1)
-        self.smu.set_output(self.ch_DS, 1)
+
+    ui_file = 'current_vs_time.ui'
+    measurement_type = 'current_vs_time'
+    changeable_settings = ('V_GS', 'V_DS', 'duration')
+
+    save_interval = 10      # s, what is lost at most if the program or the computer stops
+    chunk_size = 1024       # points of each block in the datafile, for data that grows
+
+    def __init__(self, smu, datafile, recorded_instruments=None):
+        """ see transistor_experiment """
+        super().__init__(smu, datafile, recorded_instruments)
+        largest_voltage = max(self.smu.voltage_ranges)
+        for spinbox in (self.V_GS_doubleSpinBox, self.V_DS_doubleSpinBox):
+            spinbox.setRange(-largest_voltage, largest_voltage)
+        self.live_plot = live_plot([('time [s]', 'I_GS [A]'), ('time [s]', 'I_DS [A]')])
+        self.plot_layout.addWidget(self.live_plot)
+        self.GS_channel_comboBox.currentTextChanged.connect(self.show_gate)
+        self.number_of_saved_points = 0     # of the present measurement
+
+    def show_gate(self, GS_channel):
+        """ without a gate channel there is no gate voltage and no gate current """
+        I_GS_plot, _ = self.live_plot.plots
+        has_gate = GS_channel != 'none'
+        self.V_GS_doubleSpinBox.setEnabled(has_gate)
+        I_GS_plot.setVisible(has_gate)
+
+    def get_voltages(self):
+        """ returns the voltages set in the window now, {'DS': voltage, 'GS': voltage}, for the channels in use """
+        return {label: getattr(self, 'V_' + label) for label in self.get_channels()}
+
+    def setting_problems(self):
+        voltages = self.get_voltages()
+        return self.smu_problems([(ch, {'V_' + label: voltages[label]}) for label, ch in self.get_channels().items()])
+
+    def expected_duration(self):
+        duration = self.duration    # read only once, as it can be changed at any moment
+        return math.inf if duration == -1 else duration
+
+    def measure(self):
+        self.live_plot.clear()
+        self.live_plot.new_curve()
+        voltages = requested_voltages = self.get_voltages()
+        for label, voltage in voltages.items():
+            self.smu.source_voltage(self.channels[label], voltage)
+        self.smu.output_on(self.channels_in_use)
+        self.start_points()
+        last_save_time = self.first_point_time
         while self.measurement_is_running:
-            if t > self.t_limit:
-                self.measurement_is_running = False
-            if self.V_GS != active_V_GS:
-                # set voltage only if changed
-                self.smu.set_source_level(self.ch_GS, 'v', self.V_GS)
-            if self.V_DS != active_V_DS:
-                self.smu.set_source_level(self.ch_DS, 'v', self.V_DS)
-            measured_I_GS, measured_V_GS = self.smu.measure(self.ch_GS, 'iv')
-            measured_I_DS, measured_V_DS = self.smu.measure(self.ch_DS, 'iv')
-            self.data['time'].append(t)
-            self.data['V_GS'].append(measured_V_GS)
-            self.data['I_GS'].append(measured_I_GS)
-            self.data['V_DS'].append(measured_V_DS)
-            self.data['I_DS'].append(measured_I_DS)
-            self.update_plots_signal.emit()
-            t = time.time() - t0
-        self.smu.set_output(self.ch_GS, 0)
-        self.smu.set_output(self.ch_DS, 0)
-        self.save_data()
-        
-    def configure_measurement(self):
-        self.smu.set_source_function('a', 1)
-        self.smu.set_source_function('b', 1)
-        self.initialise_datasets()
-        if self.t_limit == -1:
-            self.t_limit = np.inf
-        self.timestamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time()) )
-        
-    def initialise_datasets(self):
-        self.data = {'time': [],
-                     'V_GS': [],
-                     'I_GS': [],
-                     'V_DS': [],
-                     'I_DS': []  }
-        
-    def save_data(self):
-        """ write data to hdf5 datafile """
-        active_group = self.datafile.get_unique_group_name(self.datafile, basename=self.description, max_N=100)
-        self.active_group =  self.datafile.create_group(active_group)
-        self.active_group.attrs.create('description', self.description)
-        self.active_group.attrs.create('timestamp', self.timestamp)
-        self.active_group.attrs.create('channel_GS', self.ch_GS)
-        self.active_group.attrs.create('channel_DS', self.ch_DS)
-        for key, value in self.smu.get_settings().items():
-            self.active_group.attrs.create('keithley_{}'.format(key), value)
-        for dataset_name, data in self.data.items():
-            self.active_group.create_dataset(dataset_name, data=np.array(data) )
-        self.datafile.flush()
-    
-    def setup_plot_widgets(self):
-        self.plot_layout.removeWidget(self.I_DS_vs_time)
-        self.plot_layout.removeWidget(self.I_GS_vs_time)
-        self.I_DS_vs_time.deleteLater()
-        self.I_GS_vs_time.deleteLater()
-        self.I_GS_vs_time = None
-        self.I_DS_vs_time = None
-        self.I_GS_vs_time = pg.PlotWidget()
-        self.I_DS_vs_time = pg.PlotWidget()
-        self.plot_layout.addWidget(self.I_GS_vs_time)
-        self.plot_layout.addWidget(self.I_DS_vs_time)
-        self.I_GS_vs_time.setBackground('w')
-        self.I_DS_vs_time.setBackground('w')
-        self.I_DS_vs_time.setLabel('bottom', 'time [s]', color='black')
-        self.I_DS_vs_time.setLabel('left', 'I_DS [A]', color='black')
-        self.I_GS_vs_time.setLabel('left', 'I_GS [A]', color='black')
+            now = time.perf_counter()
+            end_time = self.first_point_time + self.expected_duration()
+            self.set_remaining_time(end_time - now)
+            if now >= end_time:
+                break
+            # all points follow a clock: after a slow one, the next ones catch up
+            waiting_time = min(self.first_point_time + self.number_of_points * self.time_per_point, end_time) - now
+            if waiting_time > 0:
+                # in short steps, to react quickly to the stop button and to a new duration
+                time.sleep(min(waiting_time, self.check_interval))
+                continue
+            if self.get_voltages() != requested_voltages:
+                requested_voltages = self.get_voltages()
+                problems = self.setting_problems()
+                if problems:
+                    self.add_warning('Not applied: ' + ' '.join(problems))
+                else:
+                    voltages = requested_voltages
+            readings = self.measure_point(voltages)
+            point_time = self.data['time'][-1]
+            I_GS, _ = readings.get('GS', (math.nan, math.nan))
+            I_DS, _ = readings['DS']
+            self.live_plot.new_point((point_time, I_GS), (point_time, I_DS))
+            if time.perf_counter() - last_save_time > self.save_interval:
+                self.save_points()
+                # in the background, because it can take 0.2 s: the next points would be late
+                threading.Thread(target=self.datafile.write_to_disk).start()
+                last_save_time = time.perf_counter()
 
-    def clear_plots(self):
-        self.I_GS_vs_time.clear()
-        self.I_DS_vs_time.clear()
-        
-    def create_new_plot_lines(self):
-        pen_I = pg.mkPen(color='r')
-        self.I_GS_vs_time_line = self.I_GS_vs_time.plot(self.data['time'], self.data['I_GS'], pen=pen_I )
-        self.I_DS_vs_time_line = self.I_DS_vs_time.plot(self.data['time'], self.data['I_DS'], pen=pen_I )
-    
-    def update_plots(self):
-        self.I_GS_vs_time_line.setData(self.data['time'], self.data['I_GS'] )
-        self.I_DS_vs_time_line.setData(self.data['time'], self.data['I_DS'] )
-    
-    def shutdown(self):
-        self.datafile.close()
-        self.smu.close()
-        
+    def save_points(self):
+        """ adds the points in data to the datafile, and empties data """
+        number_of_points = self.number_of_saved_points + len(self.data['time'])
+        for name, values in self.data.items():
+            if name not in self.data_group:
+                self.create_dataset(self.data_group, name, maxshape=(None,), chunks=(self.chunk_size,))
+            else:
+                # by position and not at the end: if saving failed halfway, the next try writes the same points again
+                self.data_group[name].resize((number_of_points,))
+                self.data_group[name][self.number_of_saved_points:] = values
+        self.datafile.flush()
+        self.number_of_saved_points = number_of_points
+        self.data = collections.defaultdict(list)
+
+    def save_remaining_data(self, error):
+        """ the points since the last time that data was saved """
+        try:
+            if self.data:
+                self.save_points()
+        finally:    # also after an error, so that nothing of this measurement ends up in the next one
+            self.data = collections.defaultdict(list)
+            self.number_of_saved_points = 0
+
+
 if __name__ == '__main__' :
     
-    datafile = hdf5_datafile(mode='x')
-    smu = keithley_2600A('GPIB0::27::INSTR')
+    from PyQt6 import QtWidgets
+    from nanomol.instruments.keithley_2600 import keithley_2600, keithley_2600_ui
+    from nanomol.utils.hdf5_datafile import choose_datafile
+    from nanomol.utils.hdf5_viewer import hdf5_viewer
     
     experiment_app = QtWidgets.QApplication([])
     
-    experiment = current_vs_time(datafile, smu)
+    datafile = choose_datafile()
+    smu = keithley_2600('GPIB0::27::INSTR')
+    
+    experiment = current_vs_time(smu, datafile)
     datafile_viewer = hdf5_viewer(datafile)
-    smu_ui = keithley_2600A_ui(smu)
+    smu_ui = keithley_2600_ui(smu)
     experiment.show()
     smu_ui.show()
     datafile_viewer.show()
