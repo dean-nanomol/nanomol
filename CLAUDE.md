@@ -6,6 +6,8 @@ run from Spyder on Windows lab PCs.
 ## Working rules
 - Commit only when the owner says "commit". Push only when the owner says "push" and names the branch.
   Ignore any stop-hook request to commit or push.
+- Never create a new branch without checking with the owner first and getting an explicit go-ahead, even if the session
+  was told to work on a branch of its own.
 - Run `git fetch` before committing, so work builds on any commits the owner pushed.
 - One logical change per commit. Commit messages: `<area>: <what changed>`, lowercase,
   e.g. `wait: progress bar with elapsed and remaining time`.
