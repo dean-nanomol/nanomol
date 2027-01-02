@@ -14,6 +14,45 @@ from nanomol.utils.hdf5_datafile import choose_datafile
 from nanomol.utils.interactive_ui import interactive_ui
 
 
+class raw_table(QtCore.QAbstractTableModel):
+    """
+    All datasets of some curves, for a QTableView. Each one is a column, or several if it has two dimensions. Its name
+    and attributes are in the header. Qt only asks for the cells that are visible, so that long curves take no time.
+    """
+
+    def __init__(self, curves):
+        """ curves : dict, see find_curves() of datafile_reader """
+        super().__init__()
+        self.headers = []
+        self.columns = []
+        for curve_name, curve in curves.items():
+            for name, dataset in datafile_reader.get_datasets(curve).items():
+                attributes = ['{} = {}'.format(attribute, datafile_reader.format_value(value))
+                              for attribute, value in dataset.attrs.items()]
+                for column_name, values in datafile_reader.read_columns(dataset).items():
+                    lines = [name + column_name, *attributes]
+                    self.headers.append('\n'.join([curve_name, *lines] if len(curves) > 1 else lines))
+                    self.columns.append(values)
+        self.number_of_rows = max([len(values) for values in self.columns], default=0)
+
+    def rowCount(self, parent=None):
+        return self.number_of_rows
+
+    def columnCount(self, parent=None):
+        return len(self.columns)
+
+    def data(self, index, role):
+        if role == QtCore.Qt.ItemDataRole.DisplayRole and index.row() < len(self.columns[index.column()]):
+            return datafile_reader.format_value(self.columns[index.column()][index.row()])
+
+    def headerData(self, section, orientation, role):
+        if role == QtCore.Qt.ItemDataRole.DisplayRole:
+            if orientation == QtCore.Qt.Orientation.Vertical:
+                return str(section + 1)
+            if section < len(self.headers):     # Qt also asks for the first one of an empty table
+                return self.headers[section]
+
+
 class data_viewer(interactive_ui):
     """
     Window to look at the measurements of a datafile, which it never changes.
@@ -21,9 +60,12 @@ class data_viewer(interactive_ui):
     The list shows the groups of the datafile, with the newest measurement at the top. A click on one plots its curves:
     the first y against the first x, as labelled by the experiment, see datafile_reader. The user can choose other ones.
     The window keeps this choice for all measurements that start with the same x and y, until it is closed.
+    The raw tab has the same curves as numbers, with all their datasets. The tab at the right edge shows and hides the
+    attributes of the selected group, and of the groups that contain it.
     """
 
-    largest_legend = 20     # curves. With more of them, the legend would cover the plot
+    largest_legend = 20         # curves. With more of them, the legend would cover the plot
+    attributes_width = 340      # px
 
     def __init__(self, datafile):
         """ datafile : hdf5_datafile. The window closes it """
@@ -34,13 +76,17 @@ class data_viewer(interactive_ui):
         self.curves = {}        # the ones that are shown, see find_curves() of datafile_reader
         self.choices = {}       # {(first x, first y): (x, y, x is logarithmic, y is logarithmic) chosen by the user}
         self.create_plot()
-        self.splitter.setSizes([300, 800])      # px, and the same proportions in a larger window
+        self.create_attributes_tab()
+        self.splitter.setSizes([300, 1100, 0])     # px, and the same proportions in a larger window
         self.list_treeWidget.header().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.list_treeWidget.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         self.list_treeWidget.header().setStretchLastSection(False)
         self.list_treeWidget.itemExpanded.connect(self.add_rows)
         self.list_treeWidget.currentItemChanged.connect(self.show_selected)
+        self.attributes_treeWidget.setColumnWidth(0, 200)
+        self.raw_tableView.horizontalHeader().setResizeContentsPrecision(0)     # fits the columns to the visible rows
         self.open_pushButton.clicked.connect(self.open_datafile)
+        self.tabWidget.currentChanged.connect(self.show_raw)
         # these signals come only from the user, not when the code changes the widgets
         for comboBox in (self.x_comboBox, self.y_comboBox):
             comboBox.activated.connect(self.plot_chosen)
@@ -118,13 +164,60 @@ class data_viewer(interactive_ui):
                                     QtWidgets.QTreeWidgetItem.ChildIndicatorPolicy.DontShowIndicator)
 
     def show_selected(self):
-        """ shows the curves of the group that is selected in the list """
+        """ shows the curves and attributes of the group that is selected in the list """
         group = self.datafile[self.get_path(self.list_treeWidget.currentItem())]
         self.curves = datafile_reader.find_curves(group)
+        self.show_attributes(group)
+        self.show_raw()
         self.show_plot()
         if not self.curves:
             has_subgroups = len(datafile_reader.get_subgroups(group)) > 0
             self.show_message('Choose a measurement within this group.' if has_subgroups else 'This group has no data.')
+
+    # ---- attributes and raw data
+
+    def create_attributes_tab(self):
+        """ adds the tab at the right edge, with its text from top to bottom """
+        self.attributes_tabBar = QtWidgets.QTabBar(shape=QtWidgets.QTabBar.Shape.RoundedEast)
+        self.attributes_tabBar.addTab('')
+        self.attributes_tabBar.tabBarClicked.connect(
+            lambda: self.set_attributes_visible(self.attributes_treeWidget.isHidden()))
+        self.attributes_tab_layout.insertWidget(0, self.attributes_tabBar)
+        self.set_attributes_visible(False)
+
+    def set_attributes_visible(self, is_visible):
+        """ the plot makes room for the attributes, and the list keeps its width """
+        list_width, plot_width, attributes_width = self.splitter.sizes()
+        self.attributes_treeWidget.setVisible(is_visible)
+        new_width = self.attributes_width if is_visible else 0
+        self.splitter.setSizes([list_width, plot_width + attributes_width - new_width, new_width])
+        # the arrows turn with the text: they point to where the attributes go, right or left
+        self.attributes_tabBar.setTabText(0, '▲ attributes' if is_visible else '▼ attributes')
+
+    def show_attributes(self, group):
+        """ shows the attributes of a group, and of those that belong to it, see get_levels() of datafile_reader """
+        scrollbar = self.attributes_treeWidget.verticalScrollBar()
+        position = scrollbar.value()
+        self.attributes_treeWidget.clear()
+        for level in datafile_reader.get_levels(group):
+            if len(level.attrs) == 0:
+                continue
+            title_row = QtWidgets.QTreeWidgetItem([datafile_reader.get_name(level) or 'datafile'])
+            self.attributes_treeWidget.addTopLevelItem(title_row)
+            title_row.setFirstColumnSpanned(True)
+            for name, value in level.attrs.items():
+                attribute_row = QtWidgets.QTreeWidgetItem(title_row, [name, datafile_reader.format_value(value)])
+                attribute_row.setToolTip(0, name)
+                attribute_row.setToolTip(1, attribute_row.text(1))
+            title_row.setExpanded(True)
+        scrollbar.setValue(position)    # the same ones stay in view from one measurement to the next
+
+    def show_raw(self):
+        """ fills the table of the raw tab, only when it is visible: reading all datasets can take a while """
+        if self.tabWidget.currentWidget() is self.raw_tab:
+            self.raw_table = raw_table(self.curves)     # replaces the previous one, which is then deleted
+            self.raw_tableView.setModel(self.raw_table)
+            self.raw_tableView.resizeColumnsToContents()
 
     # ---- plot
 
@@ -173,7 +266,7 @@ class data_viewer(interactive_ui):
                 # long curves are drawn faster, and look the same. Not for voltage loops: it would leave out most points
                 line.setDownsampling(auto=bool((np.diff(x) > 0).all()), method='peak')
         if self.curves and y_name == '':
-            self.show_message('There are no numbers to plot in this group.')
+            self.show_message('There is nothing to plot in this group. The raw tab shows all its data.')
         elif self.curves and len(self.plot.listDataItems()) == 0:
             self.show_message('x and y have a different number of points.')
         else:

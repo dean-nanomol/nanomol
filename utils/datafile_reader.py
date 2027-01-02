@@ -21,14 +21,27 @@ import numpy as np
 ROW_NUMBER = 'row number'       # offered as x together with the datasets, counts the points from 1
 
 
+def get_class(group, name):
+    """ returns h5py.Group or h5py.Dataset, without opening it. None if it is a link to something that doesn't exist """
+    try:
+        return group.get(name, getclass=True)
+    except (KeyError, OSError, RuntimeError):
+        return None
+
+
 def get_subgroups(group):
     """ returns the groups within a group, in the order in which they were made if they have a timestamp """
-    subgroups = [group[name] for name in group if group.get(name, getclass=True) is h5py.Group]
+    subgroups = [group[name] for name in group if get_class(group, name) is h5py.Group]
     return sorted(subgroups, key=lambda subgroup: str(subgroup.attrs.get('timestamp', '')))
 
 
+def get_datasets(group):
+    """ returns {name: dataset} of the datasets in a group """
+    return {name: group[name] for name in group if get_class(group, name) is h5py.Dataset}
+
+
 def has_datasets(group):
-    return any(group.get(name, getclass=True) is h5py.Dataset for name in group)
+    return any(get_class(group, name) is h5py.Dataset for name in group)
 
 
 def find_single_curve(group):
@@ -63,6 +76,19 @@ def find_curves(group):
     return curves if len(first_plots) == 1 else {}
 
 
+def get_levels(group):
+    """
+    Returns the groups whose attributes belong to a group: itself, the ones down to its curve if it has only one, and
+    then those that contain it, from the inside to the datafile.
+    """
+    curve = find_single_curve(group) or group
+    levels = [curve]
+    while levels[-1].name != '/':
+        levels.append(levels[-1].parent)
+    number_of_inner_levels = levels.index(group)
+    return [*reversed(levels[:number_of_inner_levels + 1]), *levels[number_of_inner_levels + 1:]]
+
+
 def get_name(group):
     """ returns the name of a group without those of the groups that contain it """
     return group.name.split('/')[-1]
@@ -76,8 +102,8 @@ def get_plot_choices(curve):
         is in both lists, first those with the label of the axis. Without any label for x, the row number comes first
     """
     labels = {}     # {name: (plot_axis, plot_order)}
-    for name, dataset in curve.items():
-        if isinstance(dataset, h5py.Dataset) and dataset.ndim == 1 and dataset.dtype.kind in 'iufb':    # only numbers
+    for name, dataset in get_datasets(curve).items():
+        if dataset.ndim == 1 and dataset.dtype.kind in 'iufb':      # only numbers
             labels[name] = (dataset.attrs.get('plot_axis'), dataset.attrs.get('plot_order', math.inf))
     x_names, y_names = [sorted(labels, key=lambda name: (labels[name][0] != axis, labels[name][1])) for axis in 'xy']
     has_x = any(plot_axis == 'x' for plot_axis, _ in labels.values())
@@ -119,6 +145,25 @@ def format_value(value):
     if isinstance(value, np.ndarray):
         return ', '.join(format_value(item) for item in value)
     return str(value)
+
+
+def read_columns(dataset, largest_size=10**7, most_columns=1000):
+    """
+    Returns a dataset of any shape as the columns of a table. If it is larger than the optional arguments allow, or has
+    more than two dimensions, only its shape.
+
+    Returns
+    columns : dict
+        {text that distinguishes the columns of a dataset: numpy array or list}
+    """
+    if dataset.shape is None:       # a dataset without values
+        return {'': []}
+    if dataset.ndim > 2 or dataset.size > largest_size or (dataset.ndim == 2 and dataset.shape[1] > most_columns):
+        return {'': ['{} values'.format(' x '.join(str(length) for length in dataset.shape))]}
+    values = dataset[()]
+    if dataset.ndim == 2:
+        return {' [{}]'.format(number): column for number, column in enumerate(values.T)}
+    return {'': values if dataset.ndim == 1 else [values]}
 
 
 def find_differences(curves):
