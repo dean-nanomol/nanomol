@@ -25,6 +25,7 @@ class current_vs_time(transistor_points):
     ui_file = 'current_vs_time.ui'
     measurement_type = 'current_vs_time'
     changeable_settings = ('V_GS', 'V_DS', 'duration')
+    plot_first = ('time', 'measured_I_DS', 'measured_I_GS')
 
     save_interval = 10      # s, what is lost at most if the program or the computer stops
     chunk_size = 1024       # points of each block in the datafile, for data that grows

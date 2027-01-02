@@ -39,6 +39,7 @@ run from Spyder on Windows lab PCs.
   stops, saves and ends safely, or of `transistor_points`, which also measures gate and drain point by point.
   Transfer and output share `transistor_curves`. Other instruments, for example an LED, are recorded with them through
   their argument `recorded_instruments`.
+  Experiments save with each dataset how a viewer plots it, in the attributes `plot_axis` and `plot_order`.
 - `utils/`: HDF5 datafile and viewer, `interactive_ui`, `live_plot` (plots of all experiments).
   `analysis/`: data analysis.
 - Groups in the datafile are named `<number>_<type>_<description>`: always create them with

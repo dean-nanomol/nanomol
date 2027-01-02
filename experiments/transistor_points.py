@@ -24,6 +24,7 @@ class transistor_points(experiment):
 
     # s, in each point, from setting the voltages to reading the currents. A setting of the window in some experiments
     wait_before_reading = 0
+    plot_first = ()     # names of the datasets that come first in a viewer, see get_plot_order()
 
     def __init__(self, smu, datafile, recorded_instruments=None):
         """
@@ -44,6 +45,7 @@ class transistor_points(experiment):
             self.smus.append(self.LED.smu)
         self.data = collections.defaultdict(list)       # {dataset name: [one value for each point]}
         self.units = {}                                 # {dataset name: unit}
+        self.plot_axes = {}                             # {dataset name: 'x' or 'y'}
         self.time_per_point_doubleSpinBox.valueChanged.connect(self.show_minimum_time_per_point)
         self.smu.signals.nplc_changed.connect(self.show_minimum_time_per_point)
         self.show_minimum_time_per_point()
@@ -90,15 +92,36 @@ class transistor_points(experiment):
         self.number_of_points = 0       # measured since then
         self.first_point_time = time.perf_counter()
 
-    def add_value(self, name, value, unit=''):
-        """ adds the value of one point to a dataset """
+    def add_value(self, name, value, plot_axis, unit=''):
+        """
+        Adds the value of one point to a dataset.
+
+        plot_axis : str
+            where a viewer plots the dataset, unless the user chooses something else. 'x' for what the experiment varies
+            or follows, such as the time or a voltage (set or measured), 'y' for what comes out
+        """
         self.data[name].append(value)
         self.units[name] = unit
+        self.plot_axes[name] = plot_axis
 
     def create_dataset(self, group, name, **options):
-        """ creates the dataset with the values that are in data, and saves its unit. For options see h5py """
+        """
+        Creates the dataset with the values that are in data. Saves its unit, and how a viewer plots it: see add_value()
+        and get_plot_order(). For options see h5py.
+        """
         dataset = group.create_dataset(name, data=self.data[name], **options)
         dataset.attrs['unit'] = self.units[name]
+        dataset.attrs['plot_axis'] = self.plot_axes[name]
+        dataset.attrs['plot_order'] = self.get_plot_order(name)
+
+    def get_plot_order(self, name):
+        """
+        Returns the place of a dataset among those with the same plot_axis. A viewer starts with 1, and offers the
+        others in this order: first those in plot_first, then the rest as they were added.
+        """
+        names = [*self.plot_first, *[other for other in self.plot_axes if other not in self.plot_first]]
+        same_axis = [other for other in names if self.plot_axes.get(other) == self.plot_axes[name]]
+        return same_axis.index(name) + 1
 
     def measure_point(self, voltages):
         """
@@ -123,18 +146,18 @@ class transistor_points(experiment):
                                           self.wait_before_reading)
         if self.LED is not None:
             LED_output, LED_current, LED_voltage, LED_compliance = self.LED.finish_point()
-            self.add_value('LED_output', LED_output)
-            self.add_value('measured_I_LED', LED_current, 'A')
-            self.add_value('measured_V_LED', LED_voltage, 'V')
+            self.add_value('LED_output', LED_output, 'x')
+            self.add_value('measured_I_LED', LED_current, 'y', 'A')
+            self.add_value('measured_V_LED', LED_voltage, 'y', 'V')
             if LED_output and LED_compliance:
                 self.warn_of_limit('LED', 'The LED reached its limit, see its window.')
-        self.add_value('time', point_time, 's')
+        self.add_value('time', point_time, 'x', 's')
         for label, voltage in voltages.items():
             measured_current, measured_voltage, is_at_limit = readings[self.channels[label]]
-            self.add_value('measured_I_' + label, measured_current, 'A')
-            self.add_value('measured_V_' + label, measured_voltage, 'V')
-            self.add_value('set_V_' + label, voltage, 'V')
-            self.add_value('I_{}_at_limit'.format(label), is_at_limit)
+            self.add_value('set_V_' + label, voltage, 'x', 'V')
+            self.add_value('measured_V_' + label, measured_voltage, 'x', 'V')
+            self.add_value('measured_I_' + label, measured_current, 'y', 'A')
+            self.add_value('I_{}_at_limit'.format(label), is_at_limit, 'y')
             if is_at_limit:
                 self.warn_of_limit(label, 'I_{} reached the current limit, first at {}.'.format(label, ', '.join(
                     'V_{} = {:g} V'.format(name, V) for name, V in voltages.items())))

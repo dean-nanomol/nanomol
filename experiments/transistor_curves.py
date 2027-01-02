@@ -29,6 +29,9 @@ class transistor_curves(transistor_points):
         self.live_plot = live_plot([(voltage_label, 'I_{} [A]'.format(self.curve_label)),
                                     (voltage_label, 'I_{} [A]'.format(self.sweep_label))])
         self.plot_layout.addWidget(self.live_plot)
+        # the set voltage before the measured one: it shows the full range, also where a current reaches its limit
+        self.plot_first = ('set_V_' + self.curve_label, 'measured_V_' + self.curve_label,
+                           'measured_I_DS', 'measured_I_GS')
         self.curve_is_unsaved = False           # True from the start of a curve until it is saved
         self.channels_with_auto_range = []      # see prepare()
         self.wait_before_reading_doubleSpinBox.valueChanged.connect(self.show_minimum_time_per_point)
