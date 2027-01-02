@@ -62,16 +62,25 @@ class data_viewer(interactive_ui):
     The window keeps this choice for all measurements that start with the same x and y, until it is closed.
     The raw tab has the same curves as numbers, with all their datasets. The tab at the right edge shows and hides the
     attributes of the selected group, and of the groups that contain it.
+
+    During a session in the lab, the window also shows each measurement when it ends, if "show newest automatically" is
+    ticked: connect the signal measurement_saved of each experiment to show_new_measurement().
     """
 
     largest_legend = 20         # curves. With more of them, the legend would cover the plot
     attributes_width = 340      # px
 
-    def __init__(self, datafile):
-        """ datafile : hdf5_datafile. The window closes it """
+    def __init__(self, datafile, is_session=False):
+        """
+        datafile : hdf5_datafile
+        is_session : bool, optional
+            True: experiments are adding measurements to the datafile, and close it at the end
+            False: the window closes the datafile
+        """
         super().__init__()
         uic.loadUi(os.path.join(os.path.dirname(__file__), 'data_viewer.ui'), self)
         self.datafile = datafile
+        self.is_session = is_session
         self.other_viewers = []     # opened with "open datafile". Kept here, because Python deletes unused windows
         self.curves = {}        # the ones that are shown, see find_curves() of datafile_reader
         self.choices = {}       # {(first x, first y): (x, y, x is logarithmic, y is logarithmic) chosen by the user}
@@ -85,6 +94,9 @@ class data_viewer(interactive_ui):
         self.list_treeWidget.currentItemChanged.connect(self.show_selected)
         self.attributes_treeWidget.setColumnWidth(0, 200)
         self.raw_tableView.horizontalHeader().setResizeContentsPrecision(0)     # fits the columns to the visible rows
+        self.newest_checkBox.setVisible(is_session)
+        self.newest_path = None                 # group of the last measurement that has ended since the window is open
+        self.newest_checkBox.clicked.connect(self.select_newest)
         self.open_pushButton.clicked.connect(self.open_datafile)
         self.tabWidget.currentChanged.connect(self.show_raw)
         # these signals come only from the user, not when the code changes the widgets
@@ -123,7 +135,8 @@ class data_viewer(interactive_ui):
 
     def closeEvent(self, event):
         """ called by Qt when the window is closed """
-        self.datafile.close()       # other programs can then move the datafile, or write in it
+        if not self.is_session:
+            self.datafile.close()       # other programs can then move the datafile, or write in it
 
     def show_datafile(self):
         """ shows the list of measurements, and the newest one """
@@ -162,6 +175,33 @@ class data_viewer(interactive_ui):
                          and len(datafile_reader.get_subgroups(group)) > 0)
         row.setChildIndicatorPolicy(QtWidgets.QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator if is_expandable else
                                     QtWidgets.QTreeWidgetItem.ChildIndicatorPolicy.DontShowIndicator)
+
+    def show_new_measurement(self, path):
+        """
+        Adds a measurement that has just ended to the list, and selects it if "show newest automatically" is ticked.
+
+        path : str
+            full name of its group
+        """
+        self.find_row(path)
+        if datafile_reader.find_curves(self.datafile[path]):    # a wait has none
+            self.newest_path = path
+            self.select_newest()
+
+    def find_row(self, path):
+        """ returns the row of a group. Adds the rows on the way to it that are not in the list yet """
+        row = self.datafile_row
+        while self.get_path(row) != path:
+            self.add_rows(row)
+            rows = [row.child(index) for index in range(row.childCount())]
+            row = next(inner_row for inner_row in rows if (path + '/').startswith(self.get_path(inner_row) + '/'))
+            self.update_row(row)
+        return row
+
+    def select_newest(self):
+        if self.newest_checkBox.isChecked() and self.newest_path is not None:
+            self.list_treeWidget.collapseAll()      # selecting a row expands the ones that contain it
+            self.list_treeWidget.setCurrentItem(self.find_row(self.newest_path))
 
     def show_selected(self):
         """ shows the curves and attributes of the group that is selected in the list """

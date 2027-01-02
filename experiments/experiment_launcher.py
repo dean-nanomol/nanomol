@@ -18,6 +18,7 @@ from collections import namedtuple
 from IPython import get_ipython
 from PyQt6 import QtCore, QtWidgets, uic
 from nanomol.experiments.current_vs_time import current_vs_time
+from nanomol.experiments.experiment import experiment
 from nanomol.experiments.experiment_planner import experiment_planner
 from nanomol.experiments.transistor_laser_scan import transistor_laser_scan
 from nanomol.experiments.transistor_output import transistor_output
@@ -32,6 +33,7 @@ from nanomol.instruments.newport_CONEX_MFA_CC import newport_CONEX_MFA_CC, newpo
 from nanomol.instruments.optosigma_GSC_01 import optosigma_GSC_01, optosigma_GSC_01_ui
 from nanomol.instruments.tenma_72_2705 import tenma_72_2705, tenma_72_2705_ui
 from nanomol.instruments.thorlabs_MCLS1 import thorlabs_MCLS1, thorlabs_MCLS1_ui
+from nanomol.utils.data_viewer import data_viewer
 from nanomol.utils.hdf5_datafile import choose_datafile
 from nanomol.utils.hdf5_viewer import hdf5_viewer
 
@@ -346,6 +348,7 @@ class experiment_launcher(QtWidgets.QWidget):
         if planner_is_ticked or self.used_by_experiments():
             self.datafile = choose_datafile(parent=self)
             self.windows['datafile viewer'] = hdf5_viewer(self.datafile)
+            self.windows['data viewer'] = data_viewer(self.datafile, is_session=True)
         for name, line in ticked_lines.items():
             if isinstance(line, instrument_line):
                 self.windows[name] = line.window(*[self.connected[menu_name] for menu_name in line.menus])
@@ -358,6 +361,9 @@ class experiment_launcher(QtWidgets.QWidget):
                        if line.planner_action is not None}
             self.windows['experiment planner'] = experiment_planner(
                 self.datafile, {**actions, 'wait': self.windows['wait']})
+        for window in self.windows.values():
+            if isinstance(window, experiment):
+                window.measurement_saved.connect(self.windows['data viewer'].show_new_measurement)
 
     def recorded_instruments(self):
         """ returns {name with which it is recorded: window} of the instruments that the experiments record """

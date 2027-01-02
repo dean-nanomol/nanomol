@@ -55,6 +55,7 @@ class experiment(interactive_ui):
 
     state_changed = pyqtSignal()        # a measurement has started, ended, or has a new warning
     progress_changed = pyqtSignal()
+    measurement_saved = pyqtSignal(str)     # at the end of a measurement, the full name of its group in the datafile
 
     def __init__(self, smu, datafile):
         """
@@ -314,3 +315,4 @@ class experiment(interactive_ui):
             else:
                 self.save_attributes({'status': 'completed' if self.measurement_is_running else 'stopped'})
             self.datafile.save()
+            self.measurement_saved.emit(self.data_group.name)

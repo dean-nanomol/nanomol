@@ -87,7 +87,7 @@ A plan is a list of groups. Each group has one or more actions, and can be repea
 All settings are checked before the plan starts. "save plan" and "load plan" keep plans as `.json` files.
 
 ## Reading the data
-Measurements are saved in HDF5 files (`.hdf5`), which hold groups and datasets like folders and files. The [HDF5 viewer](/utils/hdf5_viewer.py) opens with every experiment. You can also run it on its own in Spyder, to browse a file without changing it.
+Measurements are saved in HDF5 files (`.hdf5`), which hold groups and datasets like folders and files. The launcher opens two viewers. The [data viewer](/utils/data_viewer.py) plots a measurement with one click, and shows each new one when it ends. The older [HDF5 viewer](/utils/hdf5_viewer.py) lets you choose any dataset by hand. You can also run each of them on its own in Spyder, to browse a file without changing it.
 
 Each measurement is a group, with its number, its type and your description in the name:
 ```

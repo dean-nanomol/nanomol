@@ -63,6 +63,19 @@
             </widget>
            </item>
            <item>
+            <widget class="QCheckBox" name="newest_checkBox">
+             <property name="toolTip">
+              <string>Goes to each measurement when it ends. Untick it to keep looking at another one.</string>
+             </property>
+             <property name="text">
+              <string>show newest automatically</string>
+             </property>
+             <property name="checked">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
             <spacer name="list_horizontalSpacer">
              <property name="orientation">
               <enum>Qt::Horizontal</enum>
