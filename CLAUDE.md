@@ -40,7 +40,8 @@ run from Spyder on Windows lab PCs.
   Transfer and output share `transistor_curves`. Other instruments, for example an LED, are recorded with them through
   their argument `recorded_instruments`.
   Experiments save with each dataset how a viewer plots it, in the attributes `plot_axis` and `plot_order`.
-- `utils/`: HDF5 datafile and viewer, `interactive_ui`, `live_plot` (plots of all experiments).
+- `utils/`: HDF5 datafile, `data_viewer` and the older `hdf5_viewer`, `interactive_ui`, `live_plot` (plots of all
+  experiments). `data_viewer` plots what `datafile_reader` finds, and never interprets the names of datasets.
   `analysis/`: data analysis.
 - Groups in the datafile are named `<number>_<type>_<description>`: always create them with
   `datafile.create_numbered_group()`, with `total` if their number is known beforehand.
