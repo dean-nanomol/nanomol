@@ -24,6 +24,25 @@ conda install -c conda-forge pyvisa
 ```
 Other packages are installed in the same way. Use `pip` only if a package is not available through `conda`.
 
+### Miniconda instead of Anaconda
+Miniconda is a smaller alternative, if you prefer not to install the full Anaconda. It only has Python and `conda`, so Spyder and all packages are installed with the commands below. [Download it for Windows](https://repo.anaconda.com/miniconda/Miniconda3-latest-Windows-x86_64.exe), install it with the default settings, open the Anaconda Prompt and type these lines one after the other:
+```
+conda config --system --prepend channels conda-forge
+conda config --system --remove channels defaults
+conda create -n nanomol --override-channels -c conda-forge spyder-base pyqt6 pyqt6-webengine pyqtgraph pyserial pyvisa numpy scipy h5py matplotlib-base miniforge_console_shortcut
+```
+The first two lines make `conda` download packages from conda-forge. The third installs everything in an environment called `nanomol`. If it ever breaks, delete it with `conda env remove -n nanomol` and create it again.
+
+From then on, open these two from the Start menu. They always use this environment, so there is nothing to activate:
+- **Spyder 6 (nanomol)**
+- the prompt with a name that ends in **(nanomol)**, to install other packages. For example, `conda install notebook` adds Jupyter Notebook.
+
+Do not install the package `spyder`: on conda-forge it still brings PyQt5, and this code needs PyQt6. `spyder-base` is the same program without PyQt5. This changes with Spyder 6.2, which uses PyQt6.
+
+If the computer had Anaconda before, its old settings can remain:
+- `conda config --show channels` should list only `conda-forge`. If it also lists `defaults`, run `conda config --remove-key channels`.
+- If the console of Spyder does not start, or uses another Python, choose the default in Tools -> Preferences -> Python interpreter.
+
 ### This repository
 1. Install [GitHub Desktop](https://desktop.github.com/download/) and create a GitHub account.
 2. In GitHub Desktop, look for this repository (`dean-nanomol/nanomol`) and clone it to your computer. Keep the name of its folder, `nanomol`: the code needs it.
