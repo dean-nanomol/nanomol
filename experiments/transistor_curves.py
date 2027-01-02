@@ -146,8 +146,8 @@ class transistor_curves(transistor_points):
             voltages[self.curve_label] = curve_voltage
             readings = self.measure_point(voltages)
             sweep_current, _ = readings[self.sweep_label]
-            curve_current, measured_curve_voltage = readings[self.curve_label]
-            self.live_plot.new_point((measured_curve_voltage, curve_current), (measured_curve_voltage, sweep_current))
+            curve_current, _ = readings[self.curve_label]
+            self.live_plot.new_point((curve_voltage, curve_current), (curve_voltage, sweep_current))
             points_left = self.curve_voltages.size - point_number - 1
             self.set_remaining_time(points_left * self.point_duration + self.get_time_after_curve())
         self.smu.output_off(self.channels_in_use)
