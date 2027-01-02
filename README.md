@@ -173,7 +173,7 @@ To find the address, run [instruments/instrument_finder.py](/instruments/instrum
 
 ### Adding an experiment
 1. Design its window in Qt Designer.
-2. Write a subclass of `experiment`, or of `transistor_experiment` if it measures gate and drain point by point. These take care of starting, stopping, saving and ending safely, so you mostly write the measurement itself. The documentation at the top of the class [experiment](/experiments/experiment.py) says what is needed. [wait.py](/experiments/wait.py) is the shortest example, and [current_vs_time.py](/experiments/current_vs_time.py) one with a transistor.
+2. Write a subclass of `experiment`, or of `transistor_points` if it measures gate and drain point by point. These take care of starting, stopping, saving and ending safely, so you mostly write the measurement itself. The documentation at the top of the class [experiment](/experiments/experiment.py) says what is needed. [wait.py](/experiments/wait.py) is the shortest example, and [current_vs_time.py](/experiments/current_vs_time.py) one with a transistor.
 3. Add a line to `experiment_lines` in [experiment_launcher.py](/experiments/experiment_launcher.py).
 
 ### Adding an instrument

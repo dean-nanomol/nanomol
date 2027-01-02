@@ -10,7 +10,7 @@ import time
 from nanomol.experiments.experiment import experiment
 
 
-class transistor_experiment(experiment):
+class transistor_points(experiment):
     """
     What experiments with a transistor have in common: a series of points. In each point the gate and drain voltages are
     set, and both currents are read at the same time. The points follow a fixed clock, see time_per_point.

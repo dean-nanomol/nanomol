@@ -36,7 +36,7 @@ run from Spyder on Windows lab PCs.
   with a `_ui` window. `instruments/arduino/`: Arduino sketches, one folder per sketch.
 - `experiments/`: measurement windows and their launch blocks (`__main__`), launcher scripts, and
   `experiment_planner.py`, which runs sequences of actions. New experiments are subclasses of `experiment`, which starts,
-  stops, saves and ends safely, or of `transistor_experiment`, which also measures gate and drain point by point.
+  stops, saves and ends safely, or of `transistor_points`, which also measures gate and drain point by point.
   Transfer and output share `transistor_curves`. Other instruments, for example an LED, are recorded with them through
   their argument `recorded_instruments`.
 - `utils/`: HDF5 datafile and viewer, `interactive_ui`, `live_plot` (plots of all experiments).

@@ -17,7 +17,7 @@ class keithley_2600_LED_driver_ui(interactive_ui):
     pulses. A change is sent at once, and the LED is measured after it. After an error the light is turned off.
 
     Experiments can switch and measure the LED at their own points, so that it lines up in time with their data, see
-    recorded_instruments in transistor_experiment. During a measurement only the light, the constant current and the
+    recorded_instruments in transistor_points. During a measurement only the light, the constant current and the
     constant voltage can be changed, and the next point applies the change. The light stays as it is set here before and
     after a measurement. Closing the window turns it off.
     """

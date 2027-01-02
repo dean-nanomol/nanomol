@@ -7,11 +7,11 @@ Created on Wed Dec 23 17:08:40 2026
 
 import time
 import numpy as np
-from nanomol.experiments.transistor_experiment import transistor_experiment
+from nanomol.experiments.transistor_points import transistor_points
 from nanomol.utils.live_plot import live_plot
 
 
-class transistor_curves(transistor_experiment):
+class transistor_curves(transistor_points):
     """
     What transfer and output curves have in common: two voltage loops, the plots and the saved data.
     "curve" refers to the inner loop: one voltage changes point by point, and the currents are plotted against it.
@@ -23,7 +23,7 @@ class transistor_curves(transistor_experiment):
     curve_label = None
 
     def __init__(self, smu, datafile, recorded_instruments=None):
-        """ see transistor_experiment """
+        """ see transistor_points """
         super().__init__(smu, datafile, recorded_instruments)
         voltage_label = 'V_{} [V]'.format(self.curve_label)
         self.live_plot = live_plot([(voltage_label, 'I_{} [A]'.format(self.curve_label)),

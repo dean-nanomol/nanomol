@@ -16,7 +16,7 @@ class transistor_transfer(transistor_curves):
     sweep_label, curve_label = 'DS', 'GS'
 
     def __init__(self, smu, datafile, recorded_instruments=None):
-        """ see transistor_experiment """
+        """ see transistor_points """
         super().__init__(smu, datafile, recorded_instruments)
         self.log_scale_checkBox.toggled.connect(self.live_plot.set_log_scale)
 

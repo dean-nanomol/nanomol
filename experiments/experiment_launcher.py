@@ -41,7 +41,7 @@ from nanomol.utils.hdf5_viewer import hdf5_viewer
 # window : class of the window, which takes the instruments chosen, in the order of the menus
 # planner_action : name of the window in the experiment planner. None if the planner can't use it
 # recorded_as : name with which all experiments record the instrument if it is ticked, see recorded_instruments in
-#               transistor_experiment. None if they don't
+#               transistor_points. None if they don't
 instrument_line = namedtuple('instrument_line', 'driver menus window planner_action recorded_as', defaults=[None, None])
 instrument_lines = {
     'smu': instrument_line(keithley_2600, ['smu'], keithley_2600_ui, 'smu settings'),

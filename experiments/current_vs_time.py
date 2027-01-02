@@ -9,11 +9,11 @@ import collections
 import math
 import threading
 import time
-from nanomol.experiments.transistor_experiment import transistor_experiment
+from nanomol.experiments.transistor_points import transistor_points
 from nanomol.utils.live_plot import live_plot
 
 
-class current_vs_time(transistor_experiment):
+class current_vs_time(transistor_points):
     """
     Window to measure both currents of a transistor over time, at constant V_GS and V_DS. The voltages can be changed
     during the measurement, and so can the duration. A duration of -1 measures until stopped.
@@ -30,7 +30,7 @@ class current_vs_time(transistor_experiment):
     chunk_size = 1024       # points of each block in the datafile, for data that grows
 
     def __init__(self, smu, datafile, recorded_instruments=None):
-        """ see transistor_experiment """
+        """ see transistor_points """
         super().__init__(smu, datafile, recorded_instruments)
         largest_voltage = max(self.smu.voltage_ranges)
         for spinbox in (self.V_GS_doubleSpinBox, self.V_DS_doubleSpinBox):
